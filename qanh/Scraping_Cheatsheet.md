@@ -64,49 +64,30 @@ driver.quit()
 import pandas as pd
 import matplotlib.pyplot as plt
 
-# 1. ĐỌC DỮ LIỆU
-df = pd.read_csv("ThongTinTuyenDung_AI.csv")
+df = pd.read_csv("data.csv")
 
-# ----------------------------------------------------
-# 2. PHÂN TÍCH TÊN CÔNG TY (Ai tuyển nhiều nhất?)
-# ----------------------------------------------------
-print("--- Top công ty tuyển dụng AI ---")
-print(df['Tên công ty'].value_counts().head(5))
+# 1. THỐNG KÊ SỐ LƯỢNG (Lấy top 5)
+print(df['tên_cột'].value_counts().head(5))
 
-# ----------------------------------------------------
-# 3. PHÂN TÍCH LOẠI CÔNG VIỆC (Full-time vs Part-time)
-# ----------------------------------------------------
-df['Loại công việc'].value_counts().plot(kind='bar', color='green')
-plt.title("Phân bố Loại Công Việc")
+# 2. VẼ BIỂU ĐỒ CỘT
+df['tên_cột'].value_counts().plot(kind='bar')
 plt.show()
 
-# ----------------------------------------------------
-# 4. PHÂN TÍCH KINH NGHIỆM (Biểu đồ tròn)
-# ----------------------------------------------------
-df['Kinh nghiệm'].value_counts().plot(kind='pie', autopct='%1.1f%%')
-plt.title("Yêu cầu Kinh Nghiệm (Seniority)")
-plt.ylabel('') # Tắt nhãn trục y cho đẹp
+# 3. VẼ BIỂU ĐỒ TRÒN
+df['tên_cột'].value_counts().plot(kind='pie', autopct='%1.1f%%')
+plt.ylabel('')
 plt.show()
 
-# ----------------------------------------------------
-# 5. PHÂN TÍCH MỨC LƯƠNG
-# ----------------------------------------------------
-# Lọc bỏ những công ty không công khai lương ("N/A")
-df_salary = df[df['Mức lương'] != "N/A"]
-print("\n--- Danh sách mức lương công khai ---")
-print(df_salary[['Tên công ty', 'Mức lương']])
+# 4. LỌC DỮ LIỆU (Bỏ các giá trị "N/A")
+df_filtered = df[df['tên_cột'] != "N/A"]
+print(df_filtered[['tên_cột_1', 'tên_cột_2']])
 
-# ----------------------------------------------------
-# 6. PHÂN TÍCH YÊU CẦU TUYỂN DỤNG (Tìm Keyword Kỹ Năng)
-# ----------------------------------------------------
-# Đếm xem có bao nhiêu bài tuyển dụng yêu cầu kỹ năng cụ thể
-all_requirements = " ".join(df['Yêu cầu tuyển dụng'].astype(str)).lower()
+# 5. ĐẾM TỪ KHÓA TRONG VĂN BẢN
+text_data = " ".join(df['tên_cột_chứa_văn_bản'].astype(str)).lower()
+keywords = ['từ khóa 1', 'từ khóa 2']
 
-skills_to_check = ['python', 'machine learning', 'deep learning', 'sql', 'pytorch']
-print("\n--- Thống kê Kỹ năng được yêu cầu ---")
-for skill in skills_to_check:
-    count = all_requirements.count(skill)
-    print(f"- {skill.capitalize()}: xuất hiện {count} lần")
+for word in keywords:
+    print(f"{word}: {text_data.count(word)} lần")
 ```
 
 ---
