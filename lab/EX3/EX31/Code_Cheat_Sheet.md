@@ -1,73 +1,108 @@
-# 🚀 Cheat Sheet: Vẽ Biểu Đồ Đường (Line Chart)
+# EX31 — Code học thuộc: Line chart & Time Series
 
-Tóm tắt các đoạn code ngắn gọn, dễ nhớ nhất dùng cho bài thi/thực hành môn Khoa học dữ liệu.
+> Chỉ cần nhớ **7 pattern** dưới đây. Đổi tên cột/năm/window là làm được gần hết bài.
 
-## 1. Import Thư Viện & Tiền Xử Lý Dữ Liệu
+## 0. Khung mở bài
+
 ```python
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
 
-# 1. Đọc dữ liệu
-df = pd.read_csv('data.csv')
-
-# 2. Chuyển cột chuỗi thành định dạng thời gian (Datetime)
+sns.set_theme(style='whitegrid')
+df = pd.read_csv('data/DailyDelhiClimateTrain.csv')
 df['date'] = pd.to_datetime(df['date'])
-
-# 3. Sắp xếp dữ liệu theo thời gian (Bắt buộc khi vẽ chuỗi thời gian)
 df = df.sort_values('date')
 ```
 
----
-
-## 2. Cách 1: Dùng Matplotlib (Trực tiếp, cơ bản)
-**Công thức lõi:** `plt.plot(cột_x, cột_y)`
+## 1. Kiểm tra + làm sạch
 
 ```python
-plt.figure(figsize=(12, 5)) # 1. Tạo khung vẽ (Dài 12, Rộng 5)
+df.info()
+print(df.isna().sum())
+print(df.duplicated().sum())
+df = df.drop_duplicates()
 
-# 2. Lệnh vẽ chính
-plt.plot(df['date'], df['meantemp'], color='coral')
-
-# 3. Gắn nhãn (Trang trí)
-plt.title('Tiêu đề biểu đồ')
-plt.xlabel('Trục X (Thời gian)')
-plt.ylabel('Trục Y (Giá trị)')
-plt.grid(True) # Bật đường lưới nền
-
-# 4. Hiển thị
-plt.show() 
+display(df.describe())
+median = df['meanpressure'].median()
+df.loc[(df['meanpressure'] < 900) | (df['meanpressure'] > 1100), 'meanpressure'] = median
 ```
 
----
-
-## 3. Cách 2: Dùng Seaborn (Đẹp, tự động hoá cao)
-**Công thức lõi:** `sns.lineplot(data=..., x='...', y='...')`
+## 2. Line chart — câu cơ bản
 
 ```python
-plt.figure(figsize=(12, 5)) # 1. Tạo khung vẽ
-
-# 2. (Tuỳ chọn) Chọn style nền cho đẹp
-sns.set_theme(style="whitegrid")
-
-# 3. Lệnh vẽ chính (chỉ cần gọi tên DataFrame và tên cột)
-sns.lineplot(data=df, x='date', y='meantemp', color='teal')
-
-# 4. Gắn nhãn (Vẫn xài plt giống hệt Matplotlib)
-plt.title('Tiêu đề biểu đồ')
-plt.xlabel('Trục X (Thời gian)')
-plt.ylabel('Trục Y (Giá trị)')
-
-# 5. Hiển thị
+plt.figure(figsize=(12,5))
+sns.lineplot(data=df, x='date', y='meantemp')
+plt.title('Title')
+plt.xlabel('Date'); plt.ylabel('Value')
 plt.show()
 ```
 
----
+Matplotlib tương đương:
 
-## 💡 4 Mẹo học thuộc nhanh (Thần chú):
-1. **Xử lý Time Series:** Cứ thấy cột ngày tháng là phải gõ ngay `pd.to_datetime()` và `sort_values()`.
-2. **Kẹp chả:** Code vẽ luôn bị kẹp giữa `plt.figure(...)` (mở) và `plt.show()` (đóng).
-3. **Phân biệt lệnh vẽ:**
-   - **Matplotlib:** Nhét hẳn cột vào `plt.plot(df['A'], df['B'])`
-   - **Seaborn:** Đưa Dataframe vào và gọi tên cột `sns.lineplot(data=df, x='A', y='B')`
-4. **Trang trí giống nhau:** Dù dùng cách nào thì Title, Xlabel, Ylabel đều dùng lệnh `plt.` của Matplotlib.
+```python
+plt.plot(df['date'], df['meantemp'])
+plt.show()
+```
+
+## 3. Hai biến, hai trục Y
+
+```python
+fig, ax1 = plt.subplots(figsize=(12,5))
+ax1.plot(df['date'], df['meantemp'])
+ax1.set_ylabel('Temperature')
+
+ax2 = ax1.twinx()
+ax2.plot(df['date'], df['humidity'])
+ax2.set_ylabel('Humidity')
+plt.show()
+```
+
+## 4. Lọc theo năm
+
+```python
+df_2014 = df[df['date'].dt.year == 2014]
+sns.lineplot(data=df_2014, x='date', y='meantemp')
+plt.show()
+```
+
+## 5. Moving Average — 7/30/365 ngày
+
+```python
+df['ma7'] = df['meantemp'].rolling(window=7).mean()
+plt.plot(df['date'], df['meantemp'], label='Daily')
+plt.plot(df['date'], df['ma7'], label='MA 7')
+plt.legend(); plt.show()
+```
+
+> Đổi `7` thành `30` hoặc `365`.
+
+## 6. Gom theo tháng
+
+```python
+monthly = df.set_index('date').resample('ME').mean().reset_index()
+plt.plot(monthly['date'], monthly['meantemp'])
+plt.show()
+```
+
+## 7. Kiểm tra mùa vụ
+
+```python
+df['month'] = df['date'].dt.month
+df['year'] = df['date'].dt.year
+sns.lineplot(data=df, x='month', y='meantemp', hue='year')
+plt.show()
+```
+
+## Nhớ theo nhóm câu
+
+- Line chart nhiệt độ/độ ẩm → **Pattern 2**
+- So sánh 2 biến → **Pattern 3**
+- Một/nhiều năm cụ thể → **Pattern 4**
+- Xu hướng ngắn/dài hạn → **Pattern 5**
+- Theo tháng → **Pattern 6**
+- Seasonal pattern → **Pattern 7**
+
+### Thần chú
+
+`datetime → sort → lineplot → rolling → resample → month/year`
