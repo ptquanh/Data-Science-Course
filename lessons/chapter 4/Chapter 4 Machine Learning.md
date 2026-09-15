@@ -148,27 +148,13 @@ Scikit-Learn cung cấp công cụ tự động để kiểm định nhiều t�
 
 ```python
 from sklearn import svm, datasets
-```
-
-```python
 from sklearn.model_selection import GridSearchCV
-```
-
-```text
 iris = datasets.load_iris()
-```
-
-```text
 parameters = {'kernel':('linear', 'rbf'), 'C':[1, 10]}
-```
-
-```text
 svc = svm.SVC()
-```
-
-```text
 clf = GridSearchCV(svc, parameters)
 ```
+
 
 clf.fit(iris.data, iris.target)
 
@@ -206,6 +192,7 @@ data = [
            {'price': 600000, 'rooms': 2, 'neighborhood': 'Fremont'}]
 ```
 
+
 - Ánh xạ category sang số nguyên một cách trực tiếp thường không phù hợp, vì nhiều mô hình giả định đặc trưng số có ý nghĩa đại số. Ví dụ `{'Queen Anne': 1, 'Fremont': 2, 'Wallingford': 3}` vô tình tạo ra thứ tự và khoảng cách không có thật.
 
 ---
@@ -220,6 +207,7 @@ data = [
            {'price': 600000, 'rooms': 2, 'neighborhood': 'Fremont'}]
 ```
 
+
 - **One-hot encoding:** tạo thêm các cột biểu diễn sự có mặt hoặc không có mặt của từng category bằng giá trị `1` hoặc `0`.
 
 ```python
@@ -231,6 +219,7 @@ data = [
                     [   0,    0,      1, 650000, 3],
                     [   1,    0,      0, 600000, 2]], dtype=int64)
 ```
+
 
 ---
 
@@ -248,6 +237,7 @@ X = vec.fit_transform(sample)
 pd.DataFrame(X.toarray(), columns=vec.get_feature_names())
 ```
 
+
 ---
 
 ## Slide 24: Đặc trưng văn bản
@@ -259,6 +249,7 @@ pd.DataFrame(X.toarray(), columns=vec.get_feature_names())
    X = vec.fit_transform(sample)
      pd.DataFrame(X.toarray(), columns=vec.get_feature_names())
 ```
+
 
 ---
 
@@ -374,6 +365,7 @@ def least_squares_fit(x, y):
       return alpha, beta
 ```
 
+
 ---
 
 ## Slide 37: Hồi quy tuyến tính đơn
@@ -385,6 +377,7 @@ def de_mean(xs):
     x_bar = mean(xs)
      return [x - x_bar for x in xs]
 ```
+
 
 `R²` càng cao thì mô hình càng giải thích dữ liệu tốt hơn.
 
@@ -398,9 +391,6 @@ rng = np.random.RandomState(1)
 x = 10 * rng.rand(50)
 y = 2*x-5+rng.randn(50)
 plt.scatter(x, y)
-```
-
-```python
 Scikit-Learn’s LinearRegression estimator is used to fit this data and construct the best-fit
 line
 from sklearn.linear_model import LinearRegression
@@ -412,6 +402,7 @@ plt.scatter(x, y)
 plt.plot(xfit, yfit)
 ```
 
+
 ---
 
 ## Slide 39: Hồi quy tuyến tính đơn
@@ -421,6 +412,7 @@ plt.plot(xfit, yfit)
 ```text
 y = a0 + a1x1 + a2x2 + ⋯
 ```
+
 
 - Khi có nhiều biến `x`, bài toán tương tự việc khớp một mặt phẳng trong không gian 3 chiều hoặc một siêu phẳng trong không gian nhiều chiều hơn.
 
@@ -453,6 +445,7 @@ X = np.arange(6).reshape(3, 2)
 poly = PolynomialFeatures(2)
 poly.fit_transform(X)
 ```
+
 
 ---
 
@@ -527,6 +520,7 @@ print(clf.support_)
 print(clf.n_support_)
 ```
 
+
 ---
 
 ## Slide 50: Support Vector Machine
@@ -560,6 +554,7 @@ X, y = make_circles(100, factor=.1, noise=.1)
 clf = svm.SVC(kernel="rbf", C=1000)
 clf.fit(X, y)
 ```
+
 
 ---
 
@@ -647,20 +642,15 @@ Nhược điểm:
 ```python
 from sklearn.datasets import load_iris
 from sklearn.tree import DecisionTreeClassifier
-```
-
-```text
 iris = load_iris()
 X= iris.data
 y = iris.target
 X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.3)
-```
-
-```text
 clf = DecisionTreeClassifier(random_state=0)
 clf = clf.fit(X_train,y_train)
 y_pred = clf.predict(X_test)
 ```
+
 
 ---
 
@@ -714,6 +704,7 @@ clf = BaggingClassifier(estimator=SVC(),
 clf.predict([[0, 0, 0, 0]])
 ```
 
+
 ---
 
 ## Slide 67: Ensemble Learning - Bagging
@@ -750,6 +741,7 @@ clf.fit(X_train,y_train)
 y_pred=clf.predict(X_test)
 ```
 
+
 ---
 
 ## Slide 69: Ensemble Learning - Stacking
@@ -785,6 +777,7 @@ X_train, X_test, y_train, y_test = train_test_split(
 )
 clf.fit(X_train, y_train).score(X_test, y_test)
 ```
+
 
 ---
 
@@ -827,6 +820,7 @@ clf.fit(X, y)
 clf.predict([[0, 0, 0, 0]])
 ```
 
+
 ---
 
 ## Slide 75: Ensemble Learning - Boosting
@@ -846,6 +840,7 @@ clf=GradientBoostingClassifier()
 clf.fit(X_train,y_train)
 y_pred=clf.predict(X_test)
 ```
+
 
 ---
 
@@ -871,18 +866,13 @@ Giả sử dữ liệu gồm các tuple hoặc vector được mô tả bởi `n
 
 ```python
 from sklearn import datasets, decomposition
-```
-
-```text
 iris = datasets.load_iris()
 X = iris.data
-```
-
-```text
 pca = decomposition.PCA(n_components=3)
 pca.fit(X)
 X = pca.transform(X)
 ```
+
 
 ---
 

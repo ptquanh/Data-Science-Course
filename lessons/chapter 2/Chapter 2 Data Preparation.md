@@ -291,6 +291,7 @@ num_col = [col for col in df.columns if df[col].dtype != 'object']
 df[cat_col].nunique()
 ```
 
+
 ---
 
 ## Slide 27: Ví dụ
@@ -298,12 +299,10 @@ df[cat_col].nunique()
 ```python
 # Dropping Observations with missing values
 df.dropna(subset=[...], axis=0, inplace=True)
-```
-
-```python
 # Imputing the missing values from past observations
 df.fillna(...)
 ```
+
 
 Để kiểm tra outlier, thường dùng box plot vì biểu đồ này thể hiện median, quartile và các outlier tiềm năng của một biến.
 
@@ -315,6 +314,7 @@ plt.xlabel('Age')
 plt.title('Box Plot')
 plt.show()
 ```
+
 
 Code tham khảo: `data_clean.py`
 
@@ -398,6 +398,7 @@ print(scaler.transform(data))
 print(scaler.transform([[2, 2]]))
 ```
 
+
 ---
 
 ## Slide 37: Z-Score normalization
@@ -427,6 +428,7 @@ print(scaler.mean_)
 print(scaler.transform(data))
 print(scaler.transform([[2, 2]]))
 ```
+
 
 ---
 
@@ -573,17 +575,12 @@ Giả sử dữ liệu cần giảm gồm các tuple hoặc vector dữ liệu �
 
 ```python
 from sklearn import datasets, decomposition
-```
-
-```text
 iris = datasets.load_iris()
 X = iris.data
-```
-
-```text
 pca = decomposition.PCA(n_components=3)
 pca.fit(X)
 X = pca.transform(X)
 ```
+
 
 ---

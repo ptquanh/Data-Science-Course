@@ -278,9 +278,6 @@ Thước đo tương đồng: Jaccard, cosine và hệ số tương quan Pearson
 ```text
 Gọi rx là vector điểm đánh giá của người dùng x               rx =[1,_,_,1,3]
                                                           ry =[1,_,2,2,_]
-```
-
-```text
 Thước đo tương đồng
      Độ tương đồng Jaccard                         rx, ry dưới dạng tập hợp:
                                                            rx = {1, 4, 5}
@@ -296,9 +293,6 @@ Vấn đề: bỏ qua giá trị thực tế của điểm đánh giá.
 ```text
 Gọi rx là vector điểm đánh giá của người dùng x                              rx =[1,_,_,1,3]
                                                                          ry =[1,_,2,2,_]
-```
-
-```text
 Thước đo tương đồng
     Độ tương đồng cosine                                           rx, ry dưới dạng các điểm:
                                                                             rx = {1, 0, 0, 1, 3}

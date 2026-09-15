@@ -151,9 +151,6 @@ print(data.loc[2])
                                                            print(data.iloc[1])
 print(data.loc[2:6])
                                                                              'b'
-```
-
-```python
 # tham chiếu chỉ mục ngầm định theo kiểu Python,        print(data.iloc[1:3])
 bắt đầu từ 0                               3   b
                                             5    cprint(data.iloc[1])
@@ -220,9 +217,6 @@ DataFrame như một mảng hai chiều                    area   pop       dens
                              New York    141297 19651127 139.076746
                                              Florida      170312 19552860 114.806121
                                                     Illinois      149995 12882135  85.883763
-```
-
-```text
 data                                                           area     pop
 data.iloc[:3, :2]                                              California    423967  38332521
 data.loc[:'New York', :'pop']                Texas       695662  26448193
@@ -241,16 +235,10 @@ Data Selection in DataFrame                             area   pop       density
 data
                                              Florida      170312 19552860 114.806121
                                                     Illinois      149995 12882135  85.883763
-```
-
-```text
 data['Texas':'Florida']                                                   area    pop   density
 data[1:4]                                        Texas  695662 26448193  38.018740
                              New York 141297 19651127 139.076746
                                              Florida  170312 19552860 114.806121
-```
-
-```text
 data[data.density > 100]
                                                     area    pop   density
                               New York 141297 19651127 139.076746
@@ -279,16 +267,10 @@ index = pd.MultiIndex.from_tuples(tuples,
 index=pd.MultiIndex.from_product(iterables,                                                foo  one    0.585259
              names=["first", "second"])
                                                two    0.808811
-```
-
-```python
 df = pd.DataFrame([["bar", "one"], ["bar", "two"],              dtype: float64
              ["foo", "one"], ["foo", "two"]],
   columns=["first", "second"])
 index=pd.MultiIndex.from_frame(df)
-```
-
-```python
 s = pd.Series(np.random.randn(4), index=index)
 ```
 
@@ -491,9 +473,6 @@ df1 = pd.DataFrame([[6, 3, 7], [6, 9, 2]], index=["00","01"],
 
 ```python
 print(df1 - df1.iloc[0])
-```
-
-```python
 print(df1.subtract(df1.loc['00']))
 ```
 
@@ -511,9 +490,6 @@ Dữ liệu thiếu trong Pandas; thao tác với giá trị null.
 
 ```python
     vals1 = np.array([1, None, 3, 4])
-```
-
-```python
     print(vals1, vals1.dtype)
 ```
 
@@ -530,9 +506,6 @@ Dữ liệu thiếu trong Pandas; thao tác với giá trị null.
 
 ```python
 vals2 = np.array([1, np.nan, 3, 4])
-```
-
-```python
 print(vals2, vals2.dtype)
 ```
 
@@ -544,9 +517,6 @@ Kết quả của phép toán số học với `NaN` sẽ là `NaN`.
 
 ```python
       print(1 + np.nan) # nan
-```
-
-```python
      print(vals2.sum(), vals2.min(), vals2.max()) # nan nan nan
 ```
 
@@ -572,9 +542,6 @@ Phát hiện giá trị null: dùng `isnull()` và `notnull()`.
                                                          1  NaN     data = pd.Series([1, np.nan, 'hello', None])
                                                          3  None
      print(data[data.isnull()])                                                                    dtype: object
-```
-
-```python
      print(data[data.notnull()])
                                                          0    1
      print(data.dropna())                                                         2   hello
@@ -596,17 +563,11 @@ Loại bỏ giá trị null                               df.dropna()
                                                 0  1  2
                                               1 2.0 3.0 5
 df = pd.DataFrame([[1, np.nan, 2], [2,
-```
-
-```python
 3, 5], [np.nan, 4, 6]])                        df.dropna(axis='columns', how='all')
                                                 0      1        2print(df.dropna())
                                               0 1.0    NaN     2
 print(df.dropna(axis='columns',                                              1 2.0     3.0      5
 how='all'))                                 2 NaN    4.0  6
-```
-
-```python
 print(df.dropna(axis='rows',
                                                         df.dropna(axis='rows', thresh=3)
 thresh=3))                                     0      1    2
@@ -647,13 +608,7 @@ Nối dữ liệu đơn giản bằng `pd.concat`.
 
 ```python
 ser1 = pd.Series(['A', 'B', 'C'], index=[1, 2, 3])
-```
-
-```python
 ser2 = pd.Series(['D', 'E', 'F'], index=[4, 5, 6])
-```
-
-```python
 print(pd.concat([ser1, ser2]))
 ```
 
@@ -687,9 +642,6 @@ df1 = make_df('AB', [1, 2])
                             A B
 df2 = make_df('AB', [1, 2])         1 A1 B1
                                        2 A2 B2print(df1)
-```
-
-```python
 print(df2)                                       # df3
 print(pd.concat([df1, df2]))      A B
                                        1 A1 B1
@@ -707,9 +659,6 @@ print(pd.concat([df1, df2]))      A B
 Bỏ qua chỉ mục - pd.concat               1 A1 B1
                                         2 A2 B2
 df1 = make_df('AB', [1, 2])
-```
-
-```python
 df2 = make_df('AB', [1, 2])          # df2
                              A Bprint(df1)
                                         1 A1 B1
@@ -848,9 +797,6 @@ join(): merge theo chỉ mục                            employee
 df3b=df1a.join(df2a)                             Jake   Engineering
                                                       Lisa   Engineering
                                               Sue      HR
-```
-
-```text
                                                    #df2a
                                                               hire_date
           group hire_date                         employee
@@ -923,17 +869,8 @@ Tập dữ liệu `planets` từ seaborn.
 
 ```python
 import seaborn as sns
-```
-
-```python
 planets = sns.load_dataset('planets')
-```
-
-```python
 print(planets.shape)
-```
-
-```python
 print(planets.head())
 ```
 
@@ -1146,9 +1083,6 @@ data = {
 
 ```python
 df = pd.DataFrame(data)
-```
-
-```python
 pivoted = df.pivot(index="date", columns="variable", values="value")
 ```
 
@@ -1184,9 +1118,6 @@ pd.pivot_table(df, values=["D", "E"], index=["B"],
 
 ```text
              columns=["A", "C"], aggfunc="sum",)
-```
-
-```text
     D            E
 A    one   three    two    one   three    two
 C     foo    bar    foo    foo    bar    foo
