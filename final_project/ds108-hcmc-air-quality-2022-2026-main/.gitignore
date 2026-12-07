@@ -1,0 +1,15 @@
+# Các file rác tự động sinh ra bởi hệ thống (Mac và Windows)
+.DS_Store
+Thumbs.db
+
+# Cache của Python khi chạy code hoặc Jupyter Notebook
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.ipynb_checkpoints/
+
+# Cấu hình môi trường ảo (nếu có dùng trong folder)
+venv/
+.venv/
+env/

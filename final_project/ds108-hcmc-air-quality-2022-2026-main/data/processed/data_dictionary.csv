@@ -1,0 +1,22 @@
+﻿Tên cột,Kiểu dữ liệu,Miền giá trị,Đơn vị,Ý nghĩa
+datetime,Datetime,Chuỗi thời gian dạng M/D/Y H:MM,,Ngày và giờ ghi nhận các thông số (tần suất theo giờ).
+aqi_label,Integer,"Số nguyên từ 1 đến 5   
+(1: Good, 2: Fair, 3: Moderate, 4: Poor, 5: Very Poor)",Chỉ số,Nhãn phân loại chỉ số chất lượng không khí (AQI)
+co,Float,Số thực dương,µg/m³,Nồng độ khí CO
+no,Float,Số thực dương,µg/m³,Nồng độ khí NO
+no2,Float,Số thực dương,µg/m³,Nồng độ khí NO2
+o3,Float,Số thực dương,µg/m³,Nồng độ khí O3
+so2,Float,Số thực dương,µg/m³,Nồng độ khí SO2
+pm2_5,Float,Số thực dương,µg/m³,Nồng độ khí PM2.5
+pm10,Float,Số thực dương,µg/m³,Nồng độ khí PM10
+nh3,Float,Số thực dương,µg/m³,Nồng độ khí NH3
+temperature_C,Float,Số thực,°C,Nhiệt độ môi trường
+humidity_%,Integer,Số nguyên dương,%,Độ ẩm tương đối của không khí
+rain_mm,Float,Số thực không âm,mm,Lượng mưa 
+wind_speed_kmh,Float,Số thực không âm,km/h,Tốc độ gió
+is_event_anomaly,Binary,0 hoặc 1,,"Cờ hiệu đánh dấu thời điểm xảy ra sự kiện ô nhiễm vật lý có thực (1: Có, 0: Không)."
+hour,Integer,Số nguyên từ 0 đến 23,Giờ,Giờ trong ngày
+month,Integer,Số nguyên từ 1 đến 12,Tháng,Tháng trong năm
+dayofweek,Integer,"Số nguyên từ 0 đến 6
+(0: Thứ 2, 1: Thứ 3, ..., 5: Thứ 7, 6: Chủ Nhật)",Ngày,Ngày trong tuần
+o3_was_missing,Binary,0 hoặc 1,,"Cờ hiệu cho biết dữ liệu gốc tại cột o3 ban đầu có bị khuyết và đã được xử lý làm đầy hay không (1: Có, 0: Không)."
