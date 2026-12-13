@@ -1,0 +1,3 @@
+# Công trình liên quan
+
+Xu và cộng sự (2026) công bố AirQualityBench, gồm 3.720 trạm và sáu chất trong giai đoạn 2021–2025. Benchmark giữ validity mask, phân tích độ phủ không đều và đánh giá trên nhãn quan trắc có thật. Repository ghi đơn vị gốc có thể khác nhau trong cùng chất. GlobalAirBench kế thừa cách đặt bài toán, validity mask và danh sách tọa độ để tìm ứng viên. Bộ course tự lấy dữ liệu từ OpenAQ S3/v3 và Open-Meteo, giữ khóa trạm-giờ truy vấn được bằng SQL, theo dõi độ mới và kiểm tra đơn vị/khả năng ghép cho hai nguồn. [Paper](https://arxiv.org/abs/2605.05854) · [Repository](https://github.com/Star-Learning/AirQualityBench) · [Dataset card](https://huggingface.co/datasets/xuxing123/AirQualityBench)

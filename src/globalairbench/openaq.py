@@ -172,7 +172,11 @@ def archive_rows(root, station, start, end):
     last = end.date() + timedelta(days=1)
     for year in range(first.year, last.year + 1):
         checkpoint = load(root / str(location) / f"listing-{year}.json") or {}
+        low, high = first.strftime("%Y%m%d"), last.strftime("%Y%m%d")
         for obj in checkpoint.get("objects", []):
+            suffix = obj["key"].rsplit("-", 1)[-1].removesuffix(".csv.gz")
+            if not low <= suffix <= high:
+                continue
             cached = cached_object(root, location, obj)
             if cached is None:
                 continue
@@ -199,7 +203,10 @@ def paginate(http, endpoint, params, key, limit=1000):
             raise ValueError("OpenAQ repeated a page")
         yield from results
         found = body["meta"].get("found")
-        if len(results) < limit or isinstance(found, int) and found >= 0 and page * limit >= found:
+        effective_limit = body["meta"].get("limit", limit)
+        if not isinstance(effective_limit, int) or effective_limit < 1 or effective_limit > limit:
+            effective_limit = limit
+        if len(results) < effective_limit or isinstance(found, int) and found >= 0 and page * effective_limit >= found:
             break
         previous = results
         page += 1

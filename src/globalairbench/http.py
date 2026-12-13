@@ -3,6 +3,7 @@ from collections import deque
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 import json
+import os
 from pathlib import Path
 from threading import Lock, local
 from time import sleep, time
@@ -81,7 +82,7 @@ class Http:
     def __init__(self, root, *, attempts=4, pause=sleep, transport=None):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
-        self.log = self.root / "requests.jsonl"
+        self.log = self.root / f"requests-{os.getpid()}.jsonl"
         self.attempts, self.pause, self.transport = attempts, pause, transport
         self.local = local()
         self.lock = Lock()
@@ -114,7 +115,7 @@ class Http:
                 status = getattr(error, "status", None)
                 if attempt + 1 == self.attempts or status is not None and status != 429 and status < 500:
                     raise
-                self.pause(retry_delay(response, attempt))
+                self.pause(retry_delay(response if status == 429 else None, attempt))
 
     def _record(self, provider, url, params, weight, attempt, response, outcome):
         # Headers may contain credentials. Only explicitly selected response fields go in the log.

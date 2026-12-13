@@ -1,0 +1,15 @@
+{
+  "train_end_utc": "2026-01-01T00:00:00Z",
+  "validation_end_utc": "2026-07-01T00:00:00Z",
+  "horizons_hours": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24],
+  "metrics": ["mae", "rmse", "mean_bias", "prediction_coverage"],
+  "evaluation": "common_valid_observed_targets",
+  "experiments": {
+    "E0": {"model": "persistence", "features": ["latest_received_pm25"]},
+    "E1": {"scope": "local", "features": ["pm25_history", "calendar"]},
+    "E2": {"scope": "local", "inherits": "E1", "features": ["pm10_history", "no2_history", "o3_history", "so2_history", "co_history", "pollutant_masks"]},
+    "E3": {"scope": "local_retrospective", "inherits": "E2", "features": ["era5_weather"]},
+    "E4": {"scope": "global", "matched_feature_sets": ["E1", "E2", "E3"]},
+    "E5": {"scope": "local_vs_global", "target_station_training_days": [30, 90]}
+  }
+}

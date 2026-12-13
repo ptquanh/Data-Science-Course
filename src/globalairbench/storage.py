@@ -90,5 +90,3 @@ def save(path, record):
 
 def load(path):
     return json.loads(path.read_bytes()) if path.is_file() else None
-
-

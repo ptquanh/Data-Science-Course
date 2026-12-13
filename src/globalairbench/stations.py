@@ -161,5 +161,3 @@ def shortlist(candidates, count):
             if not groups[area]:
                 del groups[area]
     return selected
-
-

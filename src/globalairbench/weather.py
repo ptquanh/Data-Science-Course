@@ -147,4 +147,3 @@ def weather_rows(paths, station_id):
                        weather_grid_latitude=values["latitude"], weather_grid_longitude=values["longitude"],
                        weather_product="reanalysis" if record["run"] is None else "operational_model",
                        weather_run=record["run"])
-

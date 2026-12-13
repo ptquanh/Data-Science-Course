@@ -3,9 +3,14 @@
   "train_end_utc": "2026-01-01T00:00:00Z",
   "validation_end_utc": "2026-07-01T00:00:00Z",
   "minimum_training_pm25_hours": 720,
-  "demo_location_ids": [3276359, 858, 6551367, 6541908],
+  "demo_location_ids": [
+    3276359,
+    1100,
+    5522,
+    4937213
+  ],
   "supplemental_locations": {
-    "858": "Lima",
+    "858": "Lima (Ohio)",
     "1371119": null,
     "2483823": null,
     "2068687": "Bucaramanga",
@@ -14,7 +19,13 @@
     "4937213": "Guachetá",
     "6136582": "Addis Ababa",
     "6541908": null,
-    "6551367": "Córdoba"
+    "6551367": "Córdoba",
+    "5522": "Brisbane",
+    "2903151": "Eatons Hill",
+    "3400886": "Burradoo",
+    "1082284": "Coomera",
+    "5516": null,
+    "3325992": null
   },
   "backfill_hours": 72,
   "fresh_hours": 3,
