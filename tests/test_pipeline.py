@@ -11,7 +11,7 @@ from requests import RequestException
 
 from globalairbench.forecast import forecast, station_frame
 from globalairbench.http import Budget, Http
-from globalairbench.live import merge_hours
+from globalairbench.live import collect_live_station, merge_hours
 from globalairbench.openaq import (
     cached_object, fetch_object, hourly_row, list_objects, paginate, rows_from_gzip, timestamp,
 )
@@ -200,3 +200,34 @@ def test_weather_checkpoint_limits_incremental_gaps():
     assert list(missing_days(day, tail, [(day - timedelta(days=3), day + timedelta(days=2))])) == [
         (day + timedelta(days=3), tail)
     ]
+
+
+def test_open_aq_retains_raw_corrections(tmp_path):
+    from globalairbench.live import utcnow
+    end = last_complete(utcnow())
+    coordinates = {"latitude": STATION["latitude"], "longitude": STATION["longitude"]}
+    location = dict(id=42, isMobile=False, coordinates=coordinates)
+    sensor = dict(id=5, parameter={"name": "pm25"})
+    period = dict(datetimeFrom={"utc": (end - HOUR).isoformat()}, datetimeTo={"utc": end.isoformat()})
+    reply = {"value": 9, "period": period, "parameter": {"name": "pm25", "units": "ug/m3"}}
+
+    def get(url, **kwargs):
+        if url.endswith("locations/42"):
+            items = [location]
+        elif url.endswith("locations/42/sensors"):
+            items = [sensor]
+        elif url.endswith("locations/42/latest"):
+            items = []
+        else:
+            items = [reply]
+        return response(payload={"meta": {"found": len(items)}, "results": items})
+
+    http = Http(tmp_path / "logs", transport=get)
+    raw = tmp_path / "live"
+    assert collect_live_station(http, raw, STATION, "fixture", end, 72)["changed"] == 1
+    assert collect_live_station(http, raw, STATION, "fixture", end, 72)["changed"] == 0
+    reply["value"] = 12
+    assert collect_live_station(http, raw, STATION, "fixture", end, 72)["changed"] == 1
+    evidence = [load(path)["response"][0]["value"] for path in (raw / "42" / "responses" / "5").glob("*.json")]
+    assert sorted(evidence) == [9, 12]
+    assert load(raw / "42" / "sensor-5.json")[0]["value"] == 12

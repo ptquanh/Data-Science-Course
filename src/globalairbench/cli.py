@@ -100,7 +100,7 @@ def update_once(args, config, raw, start):
     targets = [s for s in stations if s["station_id"] in names or not names and s["location_id"] in demos]
     if not targets or names.difference(s["station_id"] for s in targets):
         raise ValueError("A requested live station does not appear in the snapshot")
-    with exclusive(root / ".update.lock"):
+    with exclusive(args.data / ".collection.lock"), exclusive(root / ".update.lock"):
         now = utcnow()
         end = last_complete(now)
         http = Http(raw / "logs")

@@ -8,7 +8,7 @@ from .http import HttpError, utcnow
 from .openaq import API, hourly_row, paginate, timestamp
 from .processing import at_deployment, last_complete
 from .stations import POLLUTANTS
-from .storage import load, save
+from .storage import identity, load, save
 
 
 def merge_hours(previous, updated, received):
@@ -59,7 +59,12 @@ def collect_live_station(http, root, station, key, end, backfill_hours):
         if parameter not in POLLUTANTS or int(selected.get(parameter) or 0) != sensor:
             continue
         incoming = []
-        for item in paginate(http, f"sensors/{sensor}/hours", params, key):
+        items = list(paginate(http, f"sensors/{sensor}/hours", params, key))
+        version = identity([params, items])
+        raw_file = root / "responses" / str(sensor) / f"{version}.json"
+        if not raw_file.is_file():
+            save(raw_file, dict(request=params, response=items, fetched_at=receive))
+        for item in items:
             if item.get("period") and item["value"] is not None:
                 row = hourly_row(item, sensor, station)
                 if row["pollutant"] != parameter:
