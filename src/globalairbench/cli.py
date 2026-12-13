@@ -9,7 +9,7 @@ from .forecast import fit, forecast, station_frame
 from .http import Http, utcnow
 from .live import collect_live
 from .openaq import archive_rows, collect_archive, timestamp
-from .processing import at_deployment, last_complete
+from .processing import at_deployment, last_complete, training_coverage
 from .release import check_release, release_data
 from .stations import EXPLORER, discover, parse_explorer, screen, shortlist
 from .storage import exclusive, load, save
@@ -79,8 +79,16 @@ def collection(args, config, raw, interim, start, end):
     save(interim / "stations.json", stations)
     save(interim / "candidates.json", candidates)
     aq = collect_archive(http, raw / "s3", stations, start, end, workers=args.workers, refresh=args.refresh_archive)
-    paths, errors = archive_weather(http, raw / "weather", stations, start, end)
-    print(json.dumps(dict(archive=aq, era5_files=len(paths), era5_failures=errors)))
+    training_end = min(end, timestamp(config["train_end_utc"]) - timedelta(hours=1))
+    qualified = []
+    for station in stations:
+        count = training_coverage(station, start, training_end,
+                                  archive_rows(raw / "s3", station, start, training_end))
+        if count >= config["minimum_training_pm25_hours"]:
+            qualified.append(station)
+    paths, errors = archive_weather(http, raw / "weather", qualified, start, end)
+    print(json.dumps(dict(archive=aq, archive_training_eligible=len(qualified),
+                          era5_files=len(paths), era5_failures=errors)))
 
 
 def update_once(args, config, raw, start):
@@ -138,7 +146,7 @@ def update_once(args, config, raw, start):
         paths = [str(p) for p in (raw / "weather" / "era5").glob("*.json")]
         release_data(output, raw, targets, targets, paths, start, end, mode="rolling",
                      live_status=statuses, future_paths=future_paths, train_end=timestamp(config["train_end_utc"]),
-                     fresh_hours=config["fresh_hours"], delayed_hours=config["delayed_hours"])
+                     validation_end=timestamp(config["validation_end_utc"]), fresh_hours=config["fresh_hours"], delayed_hours=config["delayed_hours"])
         save(root / "current.json", dict(generation=name, fingerprint=fingerprint))
         return dict(idempotent=False, generation=name, archive=archive, collector=statuses)
 
@@ -159,7 +167,8 @@ def main():
         paths = [str(p) for p in (raw / "weather" / "era5").glob("*.json")]
         result = release_data(args.output, raw, stations, candidates or stations, paths,
                               start, args.end_utc or end, minimum=config["minimum_training_pm25_hours"],
-                              train_end=timestamp(config["train_end_utc"]), fresh_hours=config["fresh_hours"],
+                              train_end=timestamp(config["train_end_utc"]),
+                              validation_end=timestamp(config["validation_end_utc"]), fresh_hours=config["fresh_hours"],
                               delayed_hours=config["delayed_hours"])
     elif args.command == "update":
         while True:

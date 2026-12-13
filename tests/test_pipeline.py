@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 from requests import RequestException
 
-from globalairbench.forecast import forecast
+from globalairbench.forecast import forecast, station_frame
 from globalairbench.http import Budget, Http
 from globalairbench.live import merge_hours
 from globalairbench.openaq import (
@@ -19,7 +19,7 @@ from globalairbench.processing import conversion, freshness, last_complete, stat
 from globalairbench.recommendation import recommend
 from globalairbench.release import check_release, release_data
 from globalairbench.storage import load, save, write
-from globalairbench.weather import FIELDS, parse_weather, weight
+from globalairbench.weather import FIELDS, missing_days, parse_weather, weight
 
 START = datetime(2024, 11, 3, 4, tzinfo=UTC)
 HOUR = timedelta(hours=1)
@@ -159,6 +159,8 @@ def test_atomic_verification_and_frozen_release(tmp_path, monkeypatch):
     release_data(snapshot, tmp_path/"raw", [STATION], [dict(STATION, screening="eligible_metadata")],
                  [], START, end, minimum=0)
     assert check_release(snapshot) == {"verified": True, "rows": 2, "valid_pm25": 1}
+    stored = station_frame(snapshot, STATION["station_id"])
+    assert forecast(stored, end + timedelta(minutes=5))["status"] == "OK"
     with pytest.raises(FileExistsError):
         release_data(snapshot, tmp_path/"raw", [STATION], [], [], START, end, minimum=0)
 
@@ -190,3 +192,11 @@ def test_open_meteo_units_counts_and_coordinate_validation():
         parse_weather(response(payload=dict(data, longitude=-75)), [STATION], ["temperature_2m"])
     with pytest.raises(ValueError, match="series or units"):
         parse_weather(response(payload=dict(data, hourly_units={"time": "iso8601"})), [STATION], ["temperature_2m"])
+
+
+def test_weather_checkpoint_limits_incremental_gaps():
+    day = START.date()
+    tail = day + timedelta(days=4)
+    assert list(missing_days(day, tail, [(day - timedelta(days=3), day + timedelta(days=2))])) == [
+        (day + timedelta(days=3), tail)
+    ]

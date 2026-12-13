@@ -1,7 +1,7 @@
 """Immutable Course Release and commit-by-pointer rolling generations."""
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 import gzip
 import hashlib
 from itertools import chain
@@ -21,7 +21,7 @@ from .live import live_rows
 from .openaq import archive_rows, object_paths
 from .processing import SCHEMA_VERSION, TRAIN_END, WEATHER, freshness, station_hour
 from .stations import POLLUTANTS
-from .storage import exclusive, load, save, write
+from .storage import exclusive, load, save, sync, write
 from .weather import weather_rows
 
 VIEW = "global_air_quality_hourly"
@@ -153,7 +153,7 @@ def log_summary(log_dir, snapshot_log):
 
 def release_data(root, raw, stations, candidates, paths, start, end, *, minimum=720,
                  mode="course", live_status=None, future_paths=(), train_end=TRAIN_END,
-                 fresh_hours=3, delayed_hours=24):
+                 validation_end=datetime(2026, 7, 1, tzinfo=UTC), fresh_hours=3, delayed_hours=24):
     root = Path(root)
     root.parent.mkdir(parents=True, exist_ok=True)
     with exclusive(root.parent / ".release.lock"):
@@ -162,14 +162,14 @@ def release_data(root, raw, stations, candidates, paths, start, end, *, minimum=
         stage = root.parent / f".{root.name}.{uuid4().hex}.staging"
         stage.mkdir()
         summary = _materialize(stage, raw, stations, candidates, paths, start, end, minimum, mode,
-                               live_status or {}, future_paths, train_end, fresh_hours, delayed_hours)
+                               live_status or {}, future_paths, train_end, validation_end, fresh_hours, delayed_hours)
         # Publish after the verification query and manifest succeed. Failed stages stay inspectable.
         os.rename(stage, root)
     return summary
 
 
 def _materialize(stage, raw, stations, candidates, paths, start, end, minimum, mode, live_status,
-                 future_paths, train_end, fresh_hours, delayed_hours):
+                 future_paths, train_end, validation_end, fresh_hours, delayed_hours):
     totals, coverage, samples, selected, fresh, decisions, qc = Counter(), [], [], [], [], {}, Counter()
     by_station_weather, sources = defaultdict(list), []
     available_paths = set(paths) | set(future_paths)
@@ -218,6 +218,7 @@ def _materialize(stage, raw, stations, candidates, paths, start, end, minimum, m
             target = stage / "table" / f"year={year}" / f"{station_id}.parquet"
             target.parent.mkdir(parents=True, exist_ok=True)
             subset.to_parquet(target, index=False, compression="zstd", row_group_size=744)
+            sync(target)
             current = pq.read_schema(target).remove_metadata()
             if schema is not None and schema != current:
                 raise ValueError("Station Parquet schema mismatch")
@@ -251,6 +252,18 @@ def _materialize(stage, raw, stations, candidates, paths, start, end, minimum, m
                                     primary_key=["station_id", "datetime_utc"],
                                     columns=[dict(name=f.name, type=str(f.type), unit=UNITS.get(f.name),
                                                   description=DESCRIPTIONS[f.name]) for f in schema]))
+    end_exclusive = last + timedelta(hours=1)
+    save(stage / "splits.json", dict(
+        table=VIEW, type="utc_half_open", fixed=(mode == "course"),
+        splits={
+            "train": [first.isoformat(), min(train_end, end_exclusive).isoformat()],
+            "validation": [min(train_end, end_exclusive).isoformat(), min(validation_end, end_exclusive).isoformat()],
+            "test": [min(validation_end, end_exclusive).isoformat(), end_exclusive.isoformat()],
+        },
+        origin_and_target_must_share_split=True,
+        target_mask="pm25_valid",
+        era5_allowed_for_operational_features=False,
+    ))
     save(stage / "stations.json", selected)
     write_csv(stage / "station_selection.csv", [
         {**{key: s.get(key) for key in ("location_id", "station_id", "station_name", "country", "continent",

@@ -1,4 +1,5 @@
 """Validated Open-Meteo archives and operational model runs."""
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from math import ceil, cos, radians, hypot
@@ -86,29 +87,71 @@ def request_weather(http, root, stations, *, model, first=None, last=None, run=N
     return path
 
 
+def missing_days(first, last, available):
+    cursor = first
+    one_day = timedelta(days=1)
+    for begin, end in sorted(available):
+        if begin > last:
+            break
+        if end < cursor:
+            continue
+        if begin > cursor:
+            yield cursor, begin - one_day
+        cursor = max(cursor, end + one_day)
+    if cursor <= last:
+        yield cursor, last
+
+
+def cached_archive(root, stations, first, last):
+    wanted = {s["station_id"]: (s["latitude"], s["longitude"]) for s in stations}
+    coverage = defaultdict(list)
+    paths = []
+    for path in sorted((root / "era5").glob("*.json")):
+        record = load(path)
+        params = record["params"]
+        begin = date.fromisoformat(params["start_date"])
+        end = date.fromisoformat(params["end_date"])
+        if begin > last or end < first:
+            continue
+        coordinates = zip(map(float, params["latitude"].split(",")), map(float, params["longitude"].split(",")))
+        matches = [name for name, coords in zip(record["station_ids"], coordinates) if wanted.get(name) == coords]
+        if matches:
+            paths.append(str(path))
+        for station_id in matches:
+            coverage[station_id].append((begin, end))
+    return paths, coverage
+
+
 def archive_weather(http, root, stations, start, end, *, batch=4, workers=4):
     # ERA5(T) availability is dated by Open-Meteo. Six UTC days avoid the partial newest day.
-    last = min(end.date(), utcnow().date() - timedelta(days=6))
+    first_day = start.date()
+    last_day = min(end.date(), utcnow().date() - timedelta(days=6))
+    if first_day > last_day:
+        return [], 0
+    paths, coverage = cached_archive(root, stations, first_day, last_day)
+    by_range = defaultdict(list)
+    for station in stations:
+        for year in range(first_day.year, last_day.year + 1):
+            first = max(first_day, date(year, 1, 1))
+            last = min(last_day, date(year, 12, 31))
+            for interval in missing_days(first, last, coverage[station["station_id"]]):
+                by_range[interval].append(station)
     jobs = []
-    ordered = sorted(stations, key=lambda station: station["station_id"])
-    for i in range(0, len(ordered), batch):
-        group = ordered[i:i + batch]
-        for year in range(start.year, last.year + 1):
-            first = max(start.date(), date(year, 1, 1))
-            until = min(last, date(year, 12, 31))
-            jobs.append((group, first, until))
+    for (first, last), group in sorted(by_range.items()):
+        ordered = sorted(group, key=lambda station: station["station_id"])
+        jobs.extend((ordered[i:i + batch], first, last) for i in range(0, len(ordered), batch))
 
     def get(job):
-        group, first, last_day = job
+        group, first, last = job
         try:
-            return str(request_weather(http, root, group, model="era5", first=first, last=last_day))
+            return str(request_weather(http, root, group, model="era5", first=first, last=last))
         except (ValueError, OSError) as error:
-            print(f"Weather {group[0]['station_id']} {first} to {last_day}: {error}", flush=True)
+            print(f"Weather {group[0]['station_id']} {first} to {last}: {error}", flush=True)
             return None
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        paths = list(pool.map(get, jobs))
-    return [p for p in paths if p], sum(p is None for p in paths)
+        results = list(pool.map(get, jobs))
+    return paths + [path for path in results if path], sum(path is None for path in results)
 
 
 def model_run(http, root):

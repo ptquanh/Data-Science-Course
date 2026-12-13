@@ -117,6 +117,18 @@ def select_observations(normalized, station, train_end=TRAIN_END):
     return selected.assign(conflict=selected.datetime_utc.isin(conflict_hours)), stats, sensors
 
 
+def training_coverage(station, start, end, observations):
+    rows, _, _ = prepare_measurements(
+        (row for row in observations if row["pollutant"] == "pm25"), station, start, end
+    )
+    if not rows:
+        return 0
+    by_sensor = {}
+    for row in rows:
+        by_sensor.setdefault(row["sensor_id"], set()).add(row["datetime_utc"])
+    return max(map(len, by_sensor.values()))
+
+
 def features(frame):
     for lag in [1, 3, 6, 12, 24, 48]:
         frame[f"pm25_lag{lag}"] = frame.pm25.shift(lag)
@@ -190,7 +202,10 @@ def station_hour(station, start, end, aq, weather, feature_end=TRAIN_END):
     for field in ("city", "station_name", "country", "continent", "timezone", "station_id",
                   "aq_provider", "aq_owner", "aq_metadata_url"):
         frame[field] = frame[field].astype("string")
-    return features(frame).reset_index(), dict(stats), sensors
+    frame = features(frame).reset_index()
+    for column in ("datetime_utc", "aq_fetched_at", "weather_fetched_at"):
+        frame[column] = frame[column].astype("datetime64[us, UTC]")
+    return frame, dict(stats), sensors
 
 
 def freshness(frame, now, fresh_hours=3, delayed_hours=24):

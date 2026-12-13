@@ -112,4 +112,7 @@ def station_frame(snapshot, station_id):
     with duckdb.connect() as connection:
         connection.execute("SET TimeZone='UTC'")
         view(connection, Path(snapshot))
-        return connection.execute(f"SELECT * FROM {VIEW} WHERE station_id=? ORDER BY datetime_utc", [station_id]).fetchdf()
+        frame = connection.execute(f"SELECT * FROM {VIEW} WHERE station_id=? ORDER BY datetime_utc", [station_id]).fetchdf()
+    for column in ("datetime_utc", "aq_fetched_at", "weather_fetched_at"):
+        frame[column] = pd.to_datetime(frame[column], utc=True)
+    return frame

@@ -9,3 +9,6 @@ __pycache__/
 /data/
 /releases/
 /GlobalAirBench_Course_Release_Review.zip
+
+/build/
+/dist/
