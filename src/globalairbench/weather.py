@@ -141,6 +141,9 @@ def archive_weather(http, root, stations, start, end, *, batch=4, workers=4):
         ordered = sorted(group, key=lambda station: station["station_id"])
         jobs.extend((ordered[i:i + batch], first, last) for i in range(0, len(ordered), batch))
 
+    estimate = sum(weight(len(group), len(FIELDS), (last - first).days + 1) for group, first, last in jobs)
+    print(f"ERA5: {len(paths)} cached payloads, {len(jobs)} requests for gaps (~{estimate} weighted calls)", flush=True)
+
     def get(job):
         group, first, last = job
         try:

@@ -31,7 +31,7 @@ def tests_and_smoke(data):
             for name in names if (interim / name).exists()}
     return dict(logs=logs, public=load(tested / "PUBLIC_INTEGRATION.json"),
                 openaq=load(tested / "OPENAQ_INTEGRATION.json"), replay=load(interim / "replay-smoke.json"),
-                operational=load(interim / "operational-smoke.json"))
+                operational=load(interim / "operational-smoke.json"), paired=load(interim / "paired-pilot.json"))
 
 
 def reports(snapshot, data):
@@ -55,6 +55,7 @@ def reports(snapshot, data):
     repo_commit = git("rev-parse", "HEAD")
     replay = tests["replay"] or {}
     operation = tests["operational"] or {}
+    paired = tests["paired"]
     markdown(report_dir / "DATA_QUALITY_REPORT.md", [
         "# Chất lượng GlobalAirBench", "",
         f"Snapshot có **{manifest['rows']:,} dòng**, **{manifest['columns']} cột** và "
@@ -142,6 +143,13 @@ def reports(snapshot, data):
         "- Tích hợp OpenAQ v3 xác thực được đánh dấu blocked/skip khi thiếu key.",
         "- S3 tải lặp lại trong live test không tải thêm object hợp lệ. "
         "Kết quả chạy Rolling lần hai lưu trong `rolling-repeat.txt` của ZIP review.",
+        *(["", "## Đối chiếu +24 giờ trên pilot", "",
+           f"Cùng **{paired['test_labels']:,}** nhãn test quan trắc của **{paired['test_stations']}** trạm. "
+           "Đây là đánh giá hồi cứu, chưa xác minh khả dụng as-of.", "",
+           "| Cấu hình | MAE (µg/m³) | RMSE (µg/m³) | MAE trung bình theo trạm |",
+           "|---|---:|---:|---:|",
+           *(f"| {name} | {metric['mae']:.3f} | {metric['rmse']:.3f} | {metric['macro_station_mae']:.3f} |"
+             for name, metric in paired["scores"].items())] if paired else []),
     ])
     markdown(report_dir / "FINAL_STATUS.md", [
         "# Bàn giao GlobalAirBench", "",
@@ -179,6 +187,7 @@ def bundle(snapshot, data, output):
         data / "integration" / "PUBLIC_INTEGRATION.json", data / "integration" / "OPENAQ_INTEGRATION.json",
         data / "interim" / "operational-smoke.json", data / "interim" / "replay-smoke.json",
         data / "interim" / "rolling-repeat.txt", data / "models" / "lgbm-pilot.json",
+        data / "interim" / "paired-pilot.json",
     ]
     names = ["schema.json", "manifest.json", "stations.json", "station_selection.csv", "sample.csv",
              "SHA256SUMS", "freshness.csv", "coverage_station_month.csv", "layout_benchmark.json",

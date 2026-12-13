@@ -15,7 +15,7 @@ SCHEMA_VERSION = "1.0.0"
 TRAIN_END = datetime(2026, 1, 1, tzinfo=UTC)
 WEATHER = [field for field, _ in FIELDS.values()]
 HOUR = timedelta(hours=1)
-MISSING, INVALID, DEPLOYMENT, CONFLICT, EXTREME = 1, 2, 4, 8, 16
+MISSING, INVALID, DEPLOYMENT, CONFLICT, EXTREME, SOURCE_FLAG = 1, 2, 4, 8, 16, 32
 
 
 def last_complete(now):
@@ -84,6 +84,9 @@ def prepare_measurements(rows, station, start, end):
             flags[hour] = flags.get(hour, 0) | INVALID
             stats["invalid_value_or_unit"] += 1
             continue
+        if row.get("source_flag"):
+            flags[hour] = flags.get(hour, 0) | SOURCE_FLAG
+            stats["openaq_source_flag"] += 1
         normalized.append(dict(row, datetime_utc=hour, value=value, data_license=license_name))
     return normalized, flags, stats
 

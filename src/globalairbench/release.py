@@ -47,7 +47,7 @@ DESCRIPTIONS = {
     "aq_metadata_url": "OpenAQ location metadata URL",
     "aq_fetched_at": "Latest local receipt timestamp among selected pollutant values on this row",
     "data_license": "Verified OpenAQ location license active for the source measurement",
-    "qc_flag": "Bit mask: 1 missing PM2.5, 2 invalid value/unit, 4 coordinate mismatch, 8 S3/API disagreement, 16 PM2.5 over 1000 retained",
+    "qc_flag": "Bit mask: 1 missing PM2.5, 2 invalid value/unit, 4 coordinate mismatch, 8 S3/API disagreement, 16 PM2.5 over 1000 retained, 32 OpenAQ source flag",
     "weather_model": "Open-Meteo model domain",
     "weather_product": "Reanalysis or operational_model, which is a separate model product",
     "weather_run": "Operational model availability-time token. Null for reanalysis",
@@ -171,7 +171,7 @@ def release_data(root, raw, stations, candidates, paths, start, end, *, minimum=
 def _materialize(stage, raw, stations, candidates, paths, start, end, minimum, mode, live_status,
                  future_paths, train_end, validation_end, fresh_hours, delayed_hours):
     totals, coverage, samples, selected, fresh, decisions, qc = Counter(), [], [], [], [], {}, Counter()
-    by_station_weather, sources = defaultdict(list), []
+    by_station_weather = defaultdict(list)
     available_paths = set(paths) | set(future_paths)
     future_paths = set(future_paths)
     for path in sorted(available_paths):
@@ -223,15 +223,6 @@ def _materialize(stage, raw, stations, candidates, paths, start, end, minimum, m
             if schema is not None and schema != current:
                 raise ValueError("Station Parquet schema mismatch")
             schema = current
-        for listing in sorted((raw / "s3" / str(station["location_id"])).glob("listing-*.json")):
-            for obj in load(listing)["objects"]:
-                _, marker = object_paths(raw / "s3", station["location_id"], obj)
-                if marker.is_file():
-                    sources.append(dict(load(marker), station_id=station_id, source="openaq_s3"))
-        for path in sorted((raw / "live" / str(station["location_id"])).glob("sensor-*.json")):
-            sources.append(dict(station_id=station_id, source="openaq_v3", key=path.name, sha256=sha256(path)))
-        for path in by_station_weather[station_id]:
-            sources.append(dict(station_id=station_id, source="open-meteo", key=Path(path).name, sha256=sha256(Path(path))))
         print(f"{mode}: {station_id}, {valid:,} observed PM2.5 hours, {total_joint:,} joined", flush=True)
     if schema is None:
         raise ValueError("No stations meet the release criteria")
@@ -282,7 +273,7 @@ def _materialize(stage, raw, stations, candidates, paths, start, end, minimum, m
         write_csv(stage / "future_weather.csv", weather_future)
     save(stage / "live_status.json", live_status)
     with gzip.open(stage / "source_inventory.jsonl.gz", "wt", encoding="utf-8") as stream:
-        for record in sources:
+        for record in source_inventory(raw, selected, by_station_weather):
             stream.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
     budget = log_summary(raw / "logs", stage / "collection_requests.jsonl.gz")
     country_counts = Counter(s["country"] for s in selected)
@@ -304,6 +295,20 @@ def _materialize(stage, raw, stations, candidates, paths, start, end, minimum, m
     entries.append(dict(path="manifest.json", sha256=sha256(stage / "manifest.json")))
     write(stage / "SHA256SUMS", "".join(f"{item['sha256']}  {item['path']}\n" for item in entries).encode())
     return summary
+
+
+def source_inventory(raw, stations, by_station_weather):
+    for station in stations:
+        station_id, location = station["station_id"], station["location_id"]
+        for listing in sorted((raw / "s3" / str(location)).glob("listing-*.json")):
+            for obj in load(listing)["objects"]:
+                _, marker = object_paths(raw / "s3", location, obj)
+                if marker.is_file():
+                    yield dict(load(marker), station_id=station_id, source="openaq_s3")
+        for path in sorted((raw / "live" / str(location)).glob("sensor-*.json")):
+            yield dict(station_id=station_id, source="openaq_v3", key=path.name, sha256=sha256(path))
+        for path in by_station_weather[station_id]:
+            yield dict(station_id=station_id, source="open-meteo", key=Path(path).name, sha256=sha256(Path(path)))
 
 
 def prepared_stations(stations, prepare):

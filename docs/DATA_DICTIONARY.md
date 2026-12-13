@@ -7,7 +7,7 @@
 - Weather lưu các biến mô hình, tên model, sản phẩm, tọa độ ô lưới, và thời điểm nhận. Dữ liệu tương lai trong `future_weather.csv` chỉ có ở rolling.
 - Calendar `year/month/day` là UTC. `local_hour/day_of_week/is_weekend` và encoding vòng dùng múi giờ cục bộ. Ngày đầu tuần là thứ Hai, mã 0. Hai giờ cục bộ trùng nhau khi chuyển DST vẫn có khóa UTC khác nhau.
 - Lag 1, 3, 6, 12, 24, 48 giờ dùng khoảng UTC. Rolling mean 3, 6, 12, 24 giờ và rolling std 24 giờ kết thúc ở t−1, yêu cầu đủ quan trắc trong cửa sổ. Phương sai dùng mẫu.
-- `qc_flag` là tổng bit 1 PM2.5 thiếu, 2 giá trị hoặc đơn vị không hợp lệ, 4 tọa độ lệch deployment, 8 S3 và API bất đồng, 16 PM2.5 trên 1.000 µg/m³ được giữ để kiểm tra.
+- `qc_flag` là tổng bit 1 PM2.5 thiếu, 2 giá trị hoặc đơn vị không hợp lệ, 4 tọa độ lệch deployment, 8 S3 và API bất đồng, 16 PM2.5 trên 1.000 µg/m³ được giữ để kiểm tra, 32 OpenAQ v3 gắn cờ tại nguồn.
 - `aq_fetched_at` là lúc nhận gần nhất trong các chất của dòng. `observation_age_minutes` là chênh lệch từ giờ quan trắc đến thời điểm hệ thống nhận. Các giá trị lịch sử phản ánh thời điểm tải của nhóm và không dùng làm feature. `freshness.csv` đo độ mới tại thời điểm build.
 
 Dữ liệu bổ trợ được dùng để tạo bảng và kiểm toán. Đọc bảng chính không cần join thêm.

@@ -57,6 +57,8 @@ def list_page(response):
         objects = [dict(key=node.findtext("{*}Key"), etag=node.findtext("{*}ETag"),
                         size=int(node.findtext("{*}Size")), source_modified=node.findtext("{*}LastModified"))
                    for node in root.findall("{*}Contents")]
+        if any(not item["key"] or not item["etag"] or item["size"] < 0 for item in objects):
+            raise ValueError("Incomplete OpenAQ S3 object metadata")
         token = root.findtext("{*}NextContinuationToken") if root.findtext("{*}IsTruncated") == "true" else None
         if root.findtext("{*}IsTruncated") == "true" and not token:
             raise ValueError("S3 listing is missing its continuation token")
@@ -138,32 +140,40 @@ def collect_archive(http, root, stations, start, end, *, workers=16, refresh=Fal
     root = Path(root)
     first = start.date() - timedelta(days=1)
     last = end.date() + timedelta(days=1)
-    indexes = {}
-    index_jobs = [(station["location_id"], year) for station in stations for year in range(first.year, last.year + 1)]
-    downloaded = errors = 0
+    indexed = downloaded = errors = index_errors = 0
 
-    def index(job):
-        location, year = job
+    def index(location, year):
         return list_objects(http, root, location, year, first, last, refresh=refresh)
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        for job, objects in zip(index_jobs, pool.map(index, index_jobs)):
-            indexes.setdefault(job[0], []).extend(objects)
-        jobs = [(location, obj) for location, objects in indexes.items() for obj in objects]
-        print(f"S3 indexed {len(jobs):,} station-day objects", flush=True)
-        # Bounded batches preserve useful progress on cancellation and limit queued work.
-        for offset in range(0, len(jobs), 256):
-            futures = {pool.submit(fetch_object, http, root, location, obj): (location, obj)
-                       for location, obj in jobs[offset:offset + 256]}
-            for future in as_completed(futures):
+        for block in range(0, len(stations), 32):
+            # Bound listings and queued object downloads when scaling to larger station catalogs.
+            jobs = []
+            indexes = {
+                pool.submit(index, station["location_id"], year): (station["location_id"], year)
+                for station in stations[block:block + 32] for year in range(first.year, last.year + 1)
+            }
+            for future, (location, year) in indexes.items():
                 try:
-                    downloaded += future.result()
+                    jobs.extend((location, obj) for obj in future.result())
                 except (ValueError, OSError) as error:
-                    errors += 1
-                    print(f"S3 failed {futures[future][1]['key']}: {error}", flush=True)
-            if offset % 1024 == 0:
-                print(f"S3 checked {min(offset + 256, len(jobs)):,}/{len(jobs):,}, fetched {downloaded:,}", flush=True)
-    return {"indexed": len(jobs), "downloaded": downloaded, "failures": errors}
+                    index_errors += 1
+                    print(f"S3 listing failed {location}/{year}: {error}", flush=True)
+            indexed += len(jobs)
+            print(f"S3 indexed {len(jobs):,} station-day objects for this block", flush=True)
+            for offset in range(0, len(jobs), 256):
+                futures = {pool.submit(fetch_object, http, root, location, obj): obj
+                           for location, obj in jobs[offset:offset + 256]}
+                for future in as_completed(futures):
+                    try:
+                        downloaded += future.result()
+                    except (ValueError, OSError) as error:
+                        errors += 1
+                        print(f"S3 failed {futures[future]['key']}: {error}", flush=True)
+                if offset % 1024 == 0:
+                    print(f"S3 checked {min(offset + 256, len(jobs)):,}/{len(jobs):,}, "
+                          f"fetched {downloaded:,} total", flush=True)
+    return {"indexed": indexed, "downloaded": downloaded, "failures": errors, "index_failures": index_errors}
 
 
 def archive_rows(root, station, start, end):
@@ -220,7 +230,8 @@ def hourly_row(item, sensor, station):
         raise ValueError("Unexpected OpenAQ hourly measurement interval")
     p = item["parameter"]
     coords = item.get("coordinates") or station
+    flag = bool((item.get("flagInfo") or {}).get("hasFlags"))
     return dict(datetime_utc=hour.isoformat(), pollutant=p["name"], sensor_id=sensor, value=item["value"],
                 unit=p["units"], latitude=coords["latitude"], longitude=coords["longitude"],
-                source_location=station["station_name"], aq_source="openaq_v3",
+                source_location=station["station_name"], aq_source="openaq_v3", source_flag=flag,
                 source_key=f"sensors/{sensor}/hours")
