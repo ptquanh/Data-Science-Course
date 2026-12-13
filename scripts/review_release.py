@@ -29,9 +29,13 @@ def tests_and_smoke(data):
     names = ["unit-test.txt", "integration-test.txt", "rolling-repeat.txt"]
     logs = {name: (interim / name).read_text(encoding="utf-8-sig").strip()
             for name in names if (interim / name).exists()}
-    return dict(logs=logs, public=load(tested / "PUBLIC_INTEGRATION.json"),
+    legacy_results = data / "legacy-validation" / "results" / "fault_injection_results.csv"
+    legacy_cases = read_csv(legacy_results) if legacy_results.is_file() else []
+    return dict(logs=logs, legacy_passes=sum(row["result"] == "pass" for row in legacy_cases),
+                public=load(tested / "PUBLIC_INTEGRATION.json"),
                 openaq=load(tested / "OPENAQ_INTEGRATION.json"), replay=load(interim / "replay-smoke.json"),
-                operational=load(interim / "operational-smoke.json"), paired=load(interim / "paired-pilot.json"))
+                operational=load(interim / "operational-smoke.json"), paired=load(interim / "paired-pilot.json"),
+                recommendation=load(interim / "recommendation-replay.json"))
 
 
 def reports(snapshot, data):
@@ -47,6 +51,12 @@ def reports(snapshot, data):
     rolling_snapshot = data / "rolling-demo" / rolling["generation"] if rolling else None
     rolling_manifest = load(rolling_snapshot / "manifest.json") if rolling_snapshot else None
     demo = read_csv(rolling_snapshot / "freshness.csv") if rolling_snapshot else []
+    explorer = load(data / "interim" / "demo-explorer.json") or {}
+    for row in demo:
+        refreshed = explorer.get(row["station_id"], {})
+        row["explorer_metadata_latest_utc"] = (
+            refreshed.get("observed_upstream_metadata_at_utc") or row["explorer_metadata_latest_utc"]
+        )
     reasons = Counter(r["decision"] for r in selection)
     region = {}
     for row in coverage:
@@ -56,6 +66,7 @@ def reports(snapshot, data):
     replay = tests["replay"] or {}
     operation = tests["operational"] or {}
     paired = tests["paired"]
+    recommendation = tests["recommendation"]
     markdown(report_dir / "DATA_QUALITY_REPORT.md", [
         "# Chất lượng GlobalAirBench", "",
         f"Snapshot có **{manifest['rows']:,} dòng**, **{manifest['columns']} cột** và "
@@ -105,6 +116,7 @@ def reports(snapshot, data):
              if r["age_hours"] else f"| {r['station_id']} | — | {r['explorer_metadata_latest_utc'] or '—'} | "
                                        f"{r['latest_weather_utc'] or '—'} | — | {r['status']} |" for r in demo), ""]
           if demo else ["Rolling Dataset chưa có kết quả.", ""]),
+        "Các mốc Explorer của nhóm demo được kiểm tra lại trong `demo-explorer.json` và không được dùng như số đo.", "",
         "OpenAQ v3 hourly yêu cầu `OPENAQ_API_KEY`. Lượt tích hợp keyless trả HTTP 401. "
         "Open-Meteo IFS live đã được kiểm tra trên nguồn thật. "
         "Forecast PM2.5 báo stale khi dữ liệu đầu vào đã nhập quá cũ.",
@@ -133,6 +145,8 @@ def reports(snapshot, data):
           for name in ("unit-test.txt", "integration-test.txt") if name in tests["logs"]],
         f"Xác minh snapshot từ đĩa, SHA-256 và đếm lại bằng DuckDB đạt **{verify['rows']:,} dòng** "
         f"và **{verify['valid_pm25']:,} PM2.5 hợp lệ**.", "",
+        f"Fault-injection của checkpoint HCMC-AirBench đạt **{tests['legacy_passes']}** kịch bản, "
+        "dùng fixture local và thư mục kết quả riêng. Wheel GlobalAirBench đã cài vào thư mục test và chạy CLI.", "",
         "## Smoke forecast", "",
         f"- Replay `{replay.get('status', 'chưa chạy')}`, "
         f"**{len(replay.get('predictions', []))} giờ đích** từ model `{replay.get('model_version', '—')}`. "
@@ -150,6 +164,12 @@ def reports(snapshot, data):
            "|---|---:|---:|---:|",
            *(f"| {name} | {metric['mae']:.3f} | {metric['rmse']:.3f} | {metric['macro_station_mae']:.3f} |"
              for name, metric in paired["scores"].items())] if paired else []),
+        *(["", "## Kiểm tra xếp hạng khung giờ", "",
+           f"Replay CMT8 dùng khoảng {recommendation['duration_hours']} giờ với "
+           f"{recommendation['complete_candidates']} khung có thể xếp hạng. "
+           "Đã đối chiếu nhãn quan trắc với random, earliest và historical pattern trên cùng tập khung hợp lệ. "
+           "Kết quả một origin lưu trong `recommendation-replay.json`."]
+          if recommendation else []),
     ])
     markdown(report_dir / "FINAL_STATUS.md", [
         "# Bàn giao GlobalAirBench", "",
@@ -187,12 +207,20 @@ def bundle(snapshot, data, output):
         data / "integration" / "PUBLIC_INTEGRATION.json", data / "integration" / "OPENAQ_INTEGRATION.json",
         data / "interim" / "operational-smoke.json", data / "interim" / "replay-smoke.json",
         data / "interim" / "rolling-repeat.txt", data / "models" / "lgbm-pilot.json",
-        data / "interim" / "paired-pilot.json",
+        data / "interim" / "paired-pilot.json", data / "legacy-validation" / "runner.txt",
+        data / "legacy-validation" / "results" / "fault_injection_results.csv",
+        data / "legacy-validation" / "manifest-verification.json", data / "interim" / "demo-explorer.json",
+        data / "interim" / "recommendation-replay.json", data / "interim" / "edition-stations.json",
     ]
     names = ["schema.json", "manifest.json", "stations.json", "station_selection.csv", "sample.csv",
              "SHA256SUMS", "freshness.csv", "coverage_station_month.csv", "layout_benchmark.json",
              "global_air_quality_hourly.sql", "splits.json"]
+    rolling = load(data / "rolling-demo" / "current.json")
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=8) as archive:
+        if rolling:
+            generation = data / "rolling-demo" / rolling["generation"]
+            for name in ("freshness.csv", "live_status.json", "schema.json"):
+                archive.write(generation / name, f"rolling/{name}")
         for name in names:
             archive.write(snapshot / name, f"snapshot/{name}")
         for path in sorted(Path("reports").glob("*.md")):
