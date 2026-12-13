@@ -1,0 +1,22 @@
+{
+  "start_utc": "2024-01-01T00:00:00Z",
+  "train_end_utc": "2026-01-01T00:00:00Z",
+  "validation_end_utc": "2026-07-01T00:00:00Z",
+  "minimum_training_pm25_hours": 720,
+  "demo_location_ids": [3276359, 858, 6551367, 6541908],
+  "supplemental_locations": {
+    "858": "Lima",
+    "1371119": null,
+    "2483823": null,
+    "2068687": "Bucaramanga",
+    "3163445": null,
+    "3394396": "Nairobi",
+    "4937213": "Guachetá",
+    "6136582": "Addis Ababa",
+    "6541908": null,
+    "6551367": "Córdoba"
+  },
+  "backfill_hours": 72,
+  "fresh_hours": 3,
+  "delayed_hours": 24
+}
