@@ -11,7 +11,7 @@ from .openaq import timestamp
 from .stations import POLLUTANTS, REUSE
 from .weather import FIELDS
 
-SCHEMA_VERSION = "1.0.0"
+SCHEMA_VERSION = "1.1.0"
 TRAIN_END = datetime(2026, 1, 1, tzinfo=UTC)
 WEATHER = [field for field, _ in FIELDS.values()]
 HOUR = timedelta(hours=1)
@@ -23,18 +23,26 @@ def last_complete(now):
     return now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
 
 
-def conversion(value, unit):
+def check_value(value, unit):
     unit = str(unit).strip().lower().replace("μ", "u").replace("µ", "u").replace("³", "3")
     scale = {"ug/m3": 1., "ug/m^3": 1., "mg/m3": 1000., "mg/m^3": 1000.,
              "ng/m3": .001, "ng/m^3": .001}.get(unit)
     try:
         value = float(value)
     except (ValueError, TypeError, OverflowError):
-        return np.nan
-    if scale is None or not np.isfinite(value) or value < 0:
-        return np.nan
+        return np.nan, "invalid_numeric_value"
+    if not np.isfinite(value):
+        return np.nan, "non_finite_value"
+    if value < 0:
+        return np.nan, "negative_value"
+    if scale is None:
+        return np.nan, "unsupported_unit"
     result = value * scale
-    return result if np.isfinite(result) else np.nan
+    return (result, None) if np.isfinite(result) else (np.nan, "non_finite_value")
+
+
+def conversion(value, unit):
+    return check_value(value, unit)[0]
 
 
 def at_deployment(row, station, radius_km=1):
@@ -64,7 +72,11 @@ def prepare_measurements(rows, station, start, end):
     for row in rows:
         hour = row["datetime_utc"]
         if isinstance(hour, str):
-            hour = timestamp(hour)
+            try:
+                hour = timestamp(hour)
+            except ValueError:
+                stats["invalid_timestamp"] += 1
+                continue
         if not start <= hour <= end:
             continue
         stats["source_records"] += 1
@@ -79,10 +91,11 @@ def prepare_measurements(rows, station, start, end):
         if license_name is None:
             stats["outside_license"] += 1
             continue
-        value = conversion(row["value"], row["unit"])
-        if not np.isfinite(value):
+        value, reason = check_value(row["value"], row["unit"])
+        if reason:
             flags[hour] = flags.get(hour, 0) | INVALID
             stats["invalid_value_or_unit"] += 1
+            stats[reason] += 1
             continue
         if row.get("source_flag"):
             flags[hour] = flags.get(hour, 0) | SOURCE_FLAG
@@ -92,16 +105,18 @@ def prepare_measurements(rows, station, start, end):
 
 
 def select_observations(normalized, station, train_end=TRAIN_END):
+    frozen = station.get("selected_sensors")
     if not normalized:
-        return pd.DataFrame(), Counter(), {}
+        return pd.DataFrame(), Counter(), (frozen or {}).copy()
     frame = pd.DataFrame(normalized)
     # Train-period coverage alone picks one sensor per pollutant. A deterministic
     # sensor-ID fallback supports stations beginning after the training cutoff.
     counts = (frame[frame.datetime_utc < train_end].groupby(["pollutant", "sensor_id"]).datetime_utc.nunique())
-    sensors = {}
-    for pollutant, records in frame.groupby("pollutant", sort=True):
-        candidates = set(records.sensor_id) | {int(s) for s, p in station["sensors"].items() if p == pollutant}
-        sensors[pollutant] = min(candidates, key=lambda sensor: (-counts.get((pollutant, sensor), 0), sensor))
+    sensors = {p: int(s) for p, s in frozen.items()} if frozen is not None else {}
+    if frozen is None:
+        for pollutant, records in frame.groupby("pollutant", sort=True):
+            candidates = set(records.sensor_id) | {int(s) for s, p in station["sensors"].items() if p == pollutant}
+            sensors[pollutant] = min(candidates, key=lambda sensor: (-counts.get((pollutant, sensor), 0), sensor))
     frame = frame.loc[frame.sensor_id.eq(frame.pollutant.map(sensors))].copy()
     keys = ["datetime_utc", "pollutant", "sensor_id"]
     stats = Counter()
@@ -157,6 +172,8 @@ def station_hour(station, start, end, aq, weather, feature_end=TRAIN_END):
     frame["aq_fetched_at"] = pd.NaT
     frame["data_license"] = pd.Series(pd.NA, index=grid, dtype="string")
     frame["aq_fetched_at"] = pd.to_datetime(frame.aq_fetched_at, utc=True)
+    for field in ("pm25_fetched_at", "pm25_archive_object_modified_at"):
+        frame[field] = pd.Series(pd.NaT, index=grid, dtype="datetime64[us, UTC]")
     frame["qc_flag"] = pd.Series(flags, dtype="int32").reindex(grid, fill_value=0).astype("int16")
     for pollutant in POLLUTANTS:
         obs = (selected.loc[selected.pollutant.eq(pollutant)].set_index("datetime_utc")
@@ -169,6 +186,12 @@ def station_hour(station, start, end, aq, weather, feature_end=TRAIN_END):
             frame[f"{pollutant}_{field}"] = aligned.astype("Int64" if field == "sensor_id" else "string")
         if not obs.empty:
             fetched = pd.to_datetime(obs.aq_fetched_at.reindex(grid), utc=True)
+            if pollutant == "pm25":
+                frame["pm25_fetched_at"] = fetched
+                if "archive_object_modified_at" in obs:
+                    frame["pm25_archive_object_modified_at"] = pd.to_datetime(
+                        obs.archive_object_modified_at.reindex(grid), utc=True
+                    )
             frame["aq_fetched_at"] = frame.aq_fetched_at.where(fetched.isna() | frame.aq_fetched_at.ge(fetched), fetched)
             frame["data_license"] = frame.data_license.combine_first(obs.data_license.reindex(grid))
             frame.loc[obs.index[obs.conflict], "qc_flag"] |= CONFLICT
@@ -206,7 +229,7 @@ def station_hour(station, start, end, aq, weather, feature_end=TRAIN_END):
                   "aq_provider", "aq_owner", "aq_metadata_url"):
         frame[field] = frame[field].astype("string")
     frame = features(frame).reset_index()
-    for column in ("datetime_utc", "aq_fetched_at", "weather_fetched_at"):
+    for column in ("datetime_utc", "aq_fetched_at", "weather_fetched_at", "pm25_fetched_at", "pm25_archive_object_modified_at"):
         frame[column] = frame[column].astype("datetime64[us, UTC]")
     return frame, dict(stats), sensors
 
@@ -226,6 +249,6 @@ def freshness(frame, now, fresh_hours=3, delayed_hours=24):
         status = "STALE"
     return dict(station_id=frame.station_id.iloc[0], status=status, age_hours=age,
                 latest_pm25_utc=latest.isoformat() if latest is not None else None,
-                aq_received_utc=aq.aq_fetched_at.iloc[-1].isoformat() if len(aq) else None,
+                aq_received_utc=aq.pm25_fetched_at.iloc[-1].isoformat() if len(aq) and pd.notna(aq.pm25_fetched_at.iloc[-1]) else None,
                 latest_weather_utc=weather.datetime_utc.max().isoformat() if len(weather) else None,
                 weather_received_utc=weather.weather_fetched_at.iloc[-1].isoformat() if len(weather) else None)

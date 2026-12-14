@@ -1,5 +1,7 @@
 """Course dataset acquisition, verification, and rolling update CLI."""
 import argparse
+
+import duckdb
 from datetime import timedelta
 import json
 from pathlib import Path
@@ -9,9 +11,9 @@ from .forecast import fit, forecast, station_frame
 from .http import Http, utcnow
 from .live import collect_live
 from .openaq import archive_rows, collect_archive, timestamp
-from .processing import at_deployment, last_complete, training_coverage
-from .release import check_release, release_data
-from .stations import EXPLORER, discover, parse_explorer, screen, shortlist
+from .processing import at_deployment, conversion, last_complete, licenses_at, training_coverage
+from .release import VIEW, check_release, release_data, view
+from .stations import EXPLORER, POLLUTANTS, discover, parse_explorer, screen, shortlist
 from .storage import exclusive, load, save
 from .weather import archive_weather, live_weather
 
@@ -35,7 +37,9 @@ def app_args():
     update = actions.add_parser("update", help="Refresh OpenAQ hours and operational Open-Meteo")
     update.add_argument("snapshot", type=Path)
     update.add_argument("--rolling-root", type=Path, default=Path("data/rolling"))
-    update.add_argument("--station", action="append", help="Update chosen station IDs. Defaults to configured demo IDs")
+    scope = update.add_mutually_exclusive_group()
+    scope.add_argument("--station", action="append", help="Update chosen station IDs. Defaults to configured demo IDs")
+    scope.add_argument("--all-stations", action="store_true", help="Update all station IDs in the snapshot")
     update.add_argument("--loop", action="store_true")
     verify = actions.add_parser("verify", help="Check SHA-256, row counts and primary key")
     verify.add_argument("snapshot", type=Path)
@@ -91,13 +95,37 @@ def collection(args, config, raw, interim, start, end):
                           era5_files=len(paths), era5_failures=errors)))
 
 
+def snapshot_watermarks(snapshot):
+    columns = ", ".join(
+        f"max(datetime_utc) FILTER (WHERE {p}_aq_source='openaq_s3')" for p in POLLUTANTS
+    )
+    with duckdb.connect() as con:
+        con.execute("SET TimeZone='UTC'")
+        view(con, snapshot)
+        return {station: dict(zip(POLLUTANTS, hours)) for station, *hours in
+                con.execute(f"SELECT station_id,{columns} FROM {VIEW} GROUP BY station_id").fetchall()}
+
+
+def refresh_watermark(raw, station, marks, start, end):
+    for row in archive_rows(raw, station, start, end):
+        p, hour = row["pollutant"], row["datetime_utc"]
+        if isinstance(hour, str) or row["sensor_id"] != station["selected_sensors"].get(p) or marks[p] and hour <= marks[p]:
+            continue
+        if hour.minute or hour.second or hour.microsecond:
+            continue
+        value = conversion(row["value"], row["unit"])
+        if value == value and at_deployment(row, station) and licenses_at(station, hour):
+            marks[p] = hour
+
+
 def update_once(args, config, raw, start):
     root = args.rolling_root
     root.mkdir(parents=True, exist_ok=True)
     stations = load(args.snapshot / "stations.json")
     names = set(args.station or [])
     demos = set(config["demo_location_ids"])
-    targets = [s for s in stations if s["station_id"] in names or not names and s["location_id"] in demos]
+    targets = [s for s in stations if args.all_stations or s["station_id"] in names
+               or not names and s["location_id"] in demos]
     if not targets or names.difference(s["station_id"] for s in targets):
         raise ValueError("A requested live station does not appear in the snapshot")
     with exclusive(args.data / ".collection.lock"), exclusive(root / ".update.lock"):
@@ -109,12 +137,9 @@ def update_once(args, config, raw, start):
         # overlap and query beyond 72h if the last archived object leaves a gap.
         gap = max(backfill, 7*24)
         archive = collect_archive(http, raw / "s3", targets, end - timedelta(hours=gap), end)
-        watermarks = {
-            s["station_id"]: max(
-                (row["datetime_utc"] for row in archive_rows(raw / "s3", s, end - timedelta(hours=gap), end)
-                 if row["pollutant"] == "pm25" and at_deployment(row, s)), default=None
-            ) for s in targets
-        }
+        watermarks = snapshot_watermarks(args.snapshot)
+        for station in targets:
+            refresh_watermark(raw / "s3", station, watermarks[station["station_id"]], end - timedelta(hours=gap), end)
         statuses = collect_live(http, raw / "live", targets, end=end,
                                 backfill_hours=backfill, archive_watermarks=watermarks)
         try:
@@ -146,7 +171,8 @@ def update_once(args, config, raw, start):
         paths = [str(p) for p in (raw / "weather" / "era5").glob("*.json")]
         release_data(output, raw, targets, targets, paths, start, end, mode="rolling",
                      live_status=statuses, future_paths=future_paths, train_end=timestamp(config["train_end_utc"]),
-                     validation_end=timestamp(config["validation_end_utc"]), fresh_hours=config["fresh_hours"], delayed_hours=config["delayed_hours"])
+                     validation_end=timestamp(config["validation_end_utc"]), fresh_hours=config["fresh_hours"],
+                     delayed_hours=config["delayed_hours"], base_snapshot=args.snapshot)
         save(root / "current.json", dict(generation=name, fingerprint=fingerprint))
         return dict(idempotent=False, generation=name, archive=archive, collector=statuses)
 

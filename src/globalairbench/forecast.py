@@ -67,7 +67,9 @@ def forecast(frame, issued, *, model=None, max_age_hours=3, replay=False):
         return {"status": "UNAVAILABLE", "reason": "station feature schema is incomplete"}
     available = frame.pm25.notna()
     if not replay:
-        available &= frame.aq_fetched_at.notna() & frame.aq_fetched_at.le(issued)
+        if "pm25_fetched_at" not in frame:
+            return {"status": "UNAVAILABLE", "reason": "PM2.5-specific receipt provenance is missing"}
+        available &= frame.pm25_fetched_at.notna() & frame.pm25_fetched_at.le(issued)
     observed = frame.loc[available]
     if observed.empty:
         return {"status": "UNAVAILABLE", "reason": "No received PM2.5 observation"}
@@ -76,8 +78,10 @@ def forecast(frame, issued, *, model=None, max_age_hours=3, replay=False):
     metadata = dict(station_id=latest.station_id, issued_at_utc=issued.isoformat(), origin_utc=origin.isoformat(),
                     newest_pm25_utc=latest.datetime_utc.isoformat(), observation_age_hours=age,
                     mode="historical_replay" if replay else "operational")
+    if not replay:
+        metadata["newest_pm25_received_utc"] = latest.pm25_fetched_at.isoformat()
     if age > max_age_hours:
-        return dict(metadata, status="STALE", predictions=[])
+        return dict(metadata, status="STALE", reason="Newest received PM2.5 exceeds freshness threshold", predictions=[])
     anchors = frame.loc[frame.datetime_utc.eq(origin)]
     if len(anchors) != 1:
         return dict(metadata, status="UNAVAILABLE", reason="Missing or duplicate origin row", predictions=[])
@@ -113,6 +117,8 @@ def station_frame(snapshot, station_id):
         connection.execute("SET TimeZone='UTC'")
         view(connection, Path(snapshot))
         frame = connection.execute(f"SELECT * FROM {VIEW} WHERE station_id=? ORDER BY datetime_utc", [station_id]).fetchdf()
-    for column in ("datetime_utc", "aq_fetched_at", "weather_fetched_at"):
-        frame[column] = pd.to_datetime(frame[column], utc=True)
+    for column in ("datetime_utc", "aq_fetched_at", "weather_fetched_at", "pm25_fetched_at",
+                   "pm25_archive_object_modified_at"):
+        if column in frame:
+            frame[column] = pd.to_datetime(frame[column], utc=True)
     return frame

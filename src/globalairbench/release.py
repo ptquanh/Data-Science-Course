@@ -18,7 +18,7 @@ import pyarrow.parquet as pq
 
 from .http import utcnow
 from .live import live_rows
-from .openaq import archive_rows, object_paths
+from .openaq import archive_catalog, archive_rows, object_paths
 from .processing import SCHEMA_VERSION, TRAIN_END, WEATHER, freshness, station_hour
 from .stations import POLLUTANTS
 from .storage import exclusive, load, save, sync, write
@@ -31,6 +31,9 @@ UNITS.update({p: "µg/m³" for p in POLLUTANTS})
 UNITS.update(dict(latitude="°", longitude="°", weather_grid_latitude="°", weather_grid_longitude="°",
                   elevation="m", observation_age_minutes="min"))
 DESCRIPTIONS = {
+    "pm25_fetched_at": "Pipeline receipt timestamp for the selected PM2.5 observation",
+    "pm25_archive_object_modified_at": "S3 object LastModified for selected PM2.5; not source measurement publication",
+
     "station_id": "Stable identifier of the validated OpenAQ deployment",
     "station_name": "OpenAQ location display name",
     "datetime_utc": "UTC end of the monitored hour, exclusive end of [t-1h,t)",
@@ -153,7 +156,8 @@ def log_summary(log_dir, snapshot_log):
 
 def release_data(root, raw, stations, candidates, paths, start, end, *, minimum=720,
                  mode="course", live_status=None, future_paths=(), train_end=TRAIN_END,
-                 validation_end=datetime(2026, 7, 1, tzinfo=UTC), fresh_hours=3, delayed_hours=24):
+                 validation_end=datetime(2026, 7, 1, tzinfo=UTC), fresh_hours=3, delayed_hours=24,
+                 base_snapshot=None):
     root = Path(root)
     root.parent.mkdir(parents=True, exist_ok=True)
     with exclusive(root.parent / ".release.lock"):
@@ -162,14 +166,15 @@ def release_data(root, raw, stations, candidates, paths, start, end, *, minimum=
         stage = root.parent / f".{root.name}.{uuid4().hex}.staging"
         stage.mkdir()
         summary = _materialize(stage, raw, stations, candidates, paths, start, end, minimum, mode,
-                               live_status or {}, future_paths, train_end, validation_end, fresh_hours, delayed_hours)
+                               live_status or {}, future_paths, train_end, validation_end, fresh_hours, delayed_hours,
+                               pinned_archive(base_snapshot))
         # Publish after the verification query and manifest succeed. Failed stages stay inspectable.
         os.rename(stage, root)
     return summary
 
 
 def _materialize(stage, raw, stations, candidates, paths, start, end, minimum, mode, live_status,
-                 future_paths, train_end, validation_end, fresh_hours, delayed_hours):
+                 future_paths, train_end, validation_end, fresh_hours, delayed_hours, pinned):
     totals, coverage, samples, selected, fresh, decisions, qc = Counter(), [], [], [], [], {}, Counter()
     by_station_weather = defaultdict(list)
     available_paths = set(paths) | set(future_paths)
@@ -182,7 +187,8 @@ def _materialize(stage, raw, stations, candidates, paths, start, end, minimum, m
     schema = layout = None
     def prepare(station):
         station_id = station["station_id"]
-        rows = chain(archive_rows(raw / "s3", station, start, end), live_rows(raw / "live", station))
+        rows = chain(archive_rows(raw / "s3", station, start, end, pinned.get(station_id, ())),
+                     live_rows(raw / "live", station))
         weather = list(weather_rows(by_station_weather[station_id], station_id))
         return station_hour(station, start, end, rows, weather, train_end)
 
@@ -273,7 +279,7 @@ def _materialize(stage, raw, stations, candidates, paths, start, end, minimum, m
         write_csv(stage / "future_weather.csv", weather_future)
     save(stage / "live_status.json", live_status)
     with gzip.open(stage / "source_inventory.jsonl.gz", "wt", encoding="utf-8") as stream:
-        for record in source_inventory(raw, selected, by_station_weather):
+        for record in source_inventory(raw, selected, by_station_weather, start, end, pinned):
             stream.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
     budget = log_summary(raw / "logs", stage / "collection_requests.jsonl.gz")
     country_counts = Counter(s["country"] for s in selected)
@@ -297,14 +303,24 @@ def _materialize(stage, raw, stations, candidates, paths, start, end, minimum, m
     return summary
 
 
-def source_inventory(raw, stations, by_station_weather):
+def pinned_archive(snapshot):
+    records = defaultdict(list)
+    if snapshot:
+        with gzip.open(Path(snapshot) / "source_inventory.jsonl.gz", "rt", encoding="utf-8") as source:
+            for line in source:
+                item = json.loads(line)
+                if item["source"] == "openaq_s3":
+                    records[item["station_id"]].append(item)
+    return records
+
+
+def source_inventory(raw, stations, by_station_weather, start, end, pinned):
     for station in stations:
         station_id, location = station["station_id"], station["location_id"]
-        for listing in sorted((raw / "s3" / str(location)).glob("listing-*.json")):
-            for obj in load(listing)["objects"]:
-                _, marker = object_paths(raw / "s3", location, obj)
-                if marker.is_file():
-                    yield dict(load(marker), station_id=station_id, source="openaq_s3")
+        for obj in archive_catalog(raw / "s3", location, start, end, pinned.get(station_id, ())):
+            _, marker = object_paths(raw / "s3", location, obj)
+            if marker.is_file():
+                yield dict(load(marker), station_id=station_id, source="openaq_s3")
         for path in sorted((raw / "live" / str(location)).glob("sensor-*.json")):
             yield dict(station_id=station_id, source="openaq_v3", key=path.name, sha256=sha256(path))
         for path in by_station_weather[station_id]:

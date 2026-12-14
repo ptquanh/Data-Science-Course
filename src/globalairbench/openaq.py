@@ -27,7 +27,7 @@ def timestamp(value):
     return parsed.astimezone(UTC)
 
 
-def rows_from_gzip(payload, location):
+def rows_from_gzip(payload, location, *, audit=False):
     try:
         data = gzip.decompress(payload).decode("utf-8-sig")
     except (OSError, EOFError) as error:
@@ -44,7 +44,13 @@ def rows_from_gzip(payload, location):
         if row["location_id"] != str(location):
             raise ValueError("S3 object contains a mismatched location")
         if row["parameter"] in POLLUTANTS:
-            yield dict(datetime_utc=timestamp(row["datetime"]), pollutant=row["parameter"],
+            try:
+                measured = timestamp(row["datetime"])
+            except ValueError:
+                if not audit:
+                    raise
+                measured = row["datetime"]
+            yield dict(datetime_utc=measured, native_timestamp=row["datetime"], pollutant=row["parameter"],
                        sensor_id=int(row[sensor]), value=row["value"], unit=row[unit],
                        latitude=row["lat"], longitude=row["lon"], source_location=row["location"])
 
@@ -176,24 +182,46 @@ def collect_archive(http, root, stations, start, end, *, workers=16, refresh=Fal
     return {"indexed": indexed, "downloaded": downloaded, "failures": errors, "index_failures": index_errors}
 
 
-def archive_rows(root, station, start, end):
-    location = station["location_id"]
+def archive_catalog(root, location, start, end, fallback=()):
     first = start.date() - timedelta(days=1)
     last = end.date() + timedelta(days=1)
+    low, high = first.strftime("%Y%m%d"), last.strftime("%Y%m%d")
+    old = {obj["key"]: obj for obj in fallback}
+    current = {}
     for year in range(first.year, last.year + 1):
         checkpoint = load(root / str(location) / f"listing-{year}.json") or {}
-        low, high = first.strftime("%Y%m%d"), last.strftime("%Y%m%d")
         for obj in checkpoint.get("objects", []):
-            suffix = obj["key"].rsplit("-", 1)[-1].removesuffix(".csv.gz")
-            if not low <= suffix <= high:
+            current[obj["key"]] = obj
+    for key in sorted(old.keys() | current.keys()):
+        suffix = key.rsplit("-", 1)[-1].removesuffix(".csv.gz")
+        if not low <= suffix <= high:
+            continue
+        obj = current.get(key)
+        if obj:
+            target, marker = object_paths(root, location, obj)
+            if target.is_file() and marker.is_file():
+                yield obj
                 continue
+        if key in old:
+            yield old[key]
+
+
+def archive_rows(root, station, start, end, fallback=()):
+    location = station["location_id"]
+    pinned = {obj["key"]: obj for obj in fallback}
+    for obj in archive_catalog(root, location, start, end, fallback):
+        cached = cached_object(root, location, obj)
+        if cached is None and obj["key"] in pinned and obj != pinned[obj["key"]]:
+            obj = pinned[obj["key"]]
             cached = cached_object(root, location, obj)
-            if cached is None:
-                continue
-            payload, marker = cached
-            for row in rows_from_gzip(payload, location):
-                if start <= row["datetime_utc"] <= end:
-                    yield dict(row, aq_source="openaq_s3", source_key=obj["key"], aq_fetched_at=marker["fetched_at"])
+        if cached is None:
+            continue
+        payload, marker = cached
+        for row in rows_from_gzip(payload, location, audit=True):
+            hour = row["datetime_utc"]
+            if isinstance(hour,str) or start <= hour <= end:
+                yield dict(row, aq_source="openaq_s3", source_key=obj["key"], aq_fetched_at=marker["fetched_at"],
+                           archive_object_modified_at=marker.get("source_modified"))
 
 
 def paginate(http, endpoint, params, key, limit=1000):
@@ -226,7 +254,7 @@ def hourly_row(item, sensor, station):
     period = item["period"]
     start = timestamp(period["datetimeFrom"]["utc"])
     hour = timestamp(period["datetimeTo"]["utc"])
-    if hour - start != timedelta(hours=1) or hour.minute or hour.second or hour.microsecond:
+    if hour - start != timedelta(hours=1):
         raise ValueError("Unexpected OpenAQ hourly measurement interval")
     p = item["parameter"]
     coords = item.get("coordinates") or station
