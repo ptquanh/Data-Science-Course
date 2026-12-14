@@ -7,7 +7,7 @@ import pytest
 
 from globalairbench.http import Http, HttpError, utcnow
 from globalairbench.openaq import API, archive_rows, fetch_object, list_objects
-from globalairbench.live import collect_live
+from globalairbench.live import collect_live, openaq_key
 from globalairbench.processing import last_complete, station_hour
 from globalairbench.stations import EXPLORER, parse_explorer
 from globalairbench.storage import save
@@ -18,7 +18,7 @@ pytestmark = pytest.mark.skipif(os.getenv("GLOBALAIRBENCH_LIVE_TEST") != "1", re
 
 def test_public_sources_join_and_resume():
     root = Path(os.environ.get("GLOBALAIRBENCH_INTEGRATION_ROOT", "data/integration"))
-    http = Http(root / "logs")
+    http = Http(Path(os.environ["GLOBALAIRBENCH_REQUEST_LOG_ROOT"]) if "GLOBALAIRBENCH_REQUEST_LOG_ROOT" in os.environ else root/"logs")
     now = utcnow()
     today = now.date()
     end = last_complete(now)
@@ -62,9 +62,9 @@ def test_public_sources_join_and_resume():
 
 def test_openaq_live_gate():
     root = Path(os.environ.get("GLOBALAIRBENCH_INTEGRATION_ROOT", "data/integration"))
-    http = Http(root/"logs")
+    http = Http(Path(os.environ["GLOBALAIRBENCH_REQUEST_LOG_ROOT"]) if "GLOBALAIRBENCH_REQUEST_LOG_ROOT" in os.environ else root/"logs")
     station = http.get("explorer", EXPLORER + "3276359", validate=lambda r: parse_explorer(r.text, 3276359))
-    if not os.environ.get("OPENAQ_API_KEY"):
+    if not openaq_key():
         with pytest.raises(HttpError) as error:
             http.get("openaq", API + "locations/3276359")
         assert error.value.status == 401

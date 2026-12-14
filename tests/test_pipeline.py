@@ -179,7 +179,10 @@ def test_forecast_and_recommendation_issuance_guard():
     assert forecast(frame, issued+4*HOUR)["status"] == "STALE"
     assert forecast(frame.drop(columns="pm25_lag1"), issued)["status"] == "UNAVAILABLE"
     frame["aq_fetched_at"] = issued+HOUR
+    assert forecast(frame, issued)["status"] == "OK"
+    frame["pm25_fetched_at"] = issued+HOUR
     assert forecast(frame, issued)["status"] == "UNAVAILABLE"
+    assert forecast(frame.drop(columns="pm25_fetched_at"), issued)["status"] == "UNAVAILABLE"
 
 
 def test_open_meteo_units_counts_and_coordinate_validation():
@@ -227,7 +230,20 @@ def test_open_aq_retains_raw_corrections(tmp_path):
     assert collect_live_station(http, raw, STATION, "fixture", end, 72)["changed"] == 1
     assert collect_live_station(http, raw, STATION, "fixture", end, 72)["changed"] == 0
     reply["value"] = 12
-    assert collect_live_station(http, raw, STATION, "fixture", end, 72)["changed"] == 1
+    assert collect_live_station(http, raw, STATION, "fixture", end, 72, refresh=True)["changed"] == 1
     evidence = [load(path)["response"][0]["value"] for path in (raw / "42" / "responses" / "5").glob("*.json")]
     assert sorted(evidence) == [9, 12]
     assert load(raw / "42" / "sensor-5.json")[0]["value"] == 12
+
+def test_no_fixed_watermark_ceiling_and_frozen_sensor():
+    from globalairbench.live import query_windows
+    end = START + timedelta(days=45)
+    windows = list(query_windows(end, 72, START, end))
+    assert windows[0][0] < START and windows[-1][1] == end
+    assert len(windows) > 6
+    assert all(last-first < timedelta(days=7) for first,last in windows)
+    assert all(left[1]+HOUR == right[0] for left,right in zip(windows,windows[1:]))
+    frame, _, sensors = station_hour(dict(STATION, selected_sensors={"pm25": 6}), START, START+HOUR,
+                                     [observation(0, 2),observation(1, 3),observation(1, 17, sensor=6)], [])
+    assert sensors == {"pm25": 6}
+    assert pd.isna(frame.pm25.iloc[0]) and frame.pm25.iloc[1] == 17
