@@ -1,0 +1,251 @@
+{
+  "hour_end_utc": "2026-12-14T00:00:00Z",
+  "locations": [
+    {
+      "id": 1100,
+      "timezone": "America/New_York",
+      "licenses": [
+        {
+          "attribution": {
+            "name": "Unknown Governmental Organization",
+            "url": null
+          },
+          "dateFrom": "2016-01-30",
+          "dateTo": null,
+          "id": 33,
+          "name": "US Public Domain"
+        }
+      ],
+      "sensors": [
+        {
+          "id": 2444,
+          "parameter": "o3"
+        },
+        {
+          "id": 1974,
+          "parameter": "pm25"
+        }
+      ],
+      "source": {
+        "url": "https://api.openaq.org/v3/locations/1100",
+        "checked_utc": "2026-12-14T02:21:47.298015+00:00",
+        "http_status": 200
+      }
+    },
+    {
+      "id": 3163445,
+      "timezone": "America/Bogota",
+      "licenses": [
+        {
+          "attribution": {
+            "name": "Juan Carlos",
+            "url": null
+          },
+          "dateFrom": "2023-07-15",
+          "dateTo": null,
+          "id": 41,
+          "name": "CC BY 4.0"
+        }
+      ],
+      "sensors": [
+        {
+          "id": 11032080,
+          "parameter": "pm1"
+        },
+        {
+          "id": 11032067,
+          "parameter": "pm10"
+        },
+        {
+          "id": 11032082,
+          "parameter": "pm25"
+        },
+        {
+          "id": 11032062,
+          "parameter": "relativehumidity"
+        },
+        {
+          "id": 11032083,
+          "parameter": "temperature"
+        },
+        {
+          "id": 11032070,
+          "parameter": "um003"
+        }
+      ],
+      "source": {
+        "url": "https://api.openaq.org/v3/locations/3163445",
+        "checked_utc": "2026-12-14T02:21:48.003837+00:00",
+        "http_status": 200
+      }
+    },
+    {
+      "id": 3276359,
+      "timezone": "Asia/Ho_Chi_Minh",
+      "licenses": [
+        {
+          "attribution": {
+            "name": "Thomas Versteeg",
+            "url": null
+          },
+          "dateFrom": "2023-07-15",
+          "dateTo": null,
+          "id": 41,
+          "name": "CC BY 4.0"
+        }
+      ],
+      "sensors": [
+        {
+          "id": 11357396,
+          "parameter": "pm1"
+        },
+        {
+          "id": 11357395,
+          "parameter": "pm10"
+        },
+        {
+          "id": 11357424,
+          "parameter": "pm25"
+        },
+        {
+          "id": 11357398,
+          "parameter": "relativehumidity"
+        },
+        {
+          "id": 11357401,
+          "parameter": "temperature"
+        },
+        {
+          "id": 11357394,
+          "parameter": "um003"
+        }
+      ],
+      "source": {
+        "url": "https://api.openaq.org/v3/locations/3276359",
+        "checked_utc": "2026-12-14T02:21:48.360327+00:00",
+        "http_status": 200
+      }
+    },
+    {
+      "id": 4937213,
+      "timezone": "America/Bogota",
+      "licenses": [
+        {
+          "attribution": {
+            "name": "Alejandro Piracoca Mayorga ",
+            "url": null
+          },
+          "dateFrom": "2023-07-15",
+          "dateTo": null,
+          "id": 41,
+          "name": "CC BY 4.0"
+        }
+      ],
+      "sensors": [
+        {
+          "id": 13494902,
+          "parameter": "pm1"
+        },
+        {
+          "id": 13494903,
+          "parameter": "pm25"
+        },
+        {
+          "id": 13494904,
+          "parameter": "relativehumidity"
+        },
+        {
+          "id": 13494905,
+          "parameter": "temperature"
+        },
+        {
+          "id": 13494906,
+          "parameter": "um003"
+        }
+      ],
+      "source": {
+        "url": "https://api.openaq.org/v3/locations/4937213",
+        "checked_utc": "2026-12-14T02:21:49.108338+00:00",
+        "http_status": 200
+      }
+    },
+    {
+      "id": 5522,
+      "timezone": "Australia/Brisbane",
+      "licenses": [
+        {
+          "attribution": {
+            "name": "Unknown Governmental Organization",
+            "url": null
+          },
+          "dateFrom": "2017-07-18",
+          "dateTo": null,
+          "id": 30,
+          "name": "CC BY-SA 4.0"
+        }
+      ],
+      "sensors": [
+        {
+          "id": 14545,
+          "parameter": "pm10"
+        },
+        {
+          "id": 1562167,
+          "parameter": "pm25"
+        }
+      ],
+      "source": {
+        "url": "https://api.openaq.org/v3/locations/5522",
+        "checked_utc": "2026-12-14T02:21:49.864117+00:00",
+        "http_status": 200
+      }
+    }
+  ],
+  "licenses": [
+    {
+      "attributionRequired": true,
+      "commercialUseAllowed": true,
+      "id": 30,
+      "modificationAllowed": true,
+      "name": "CC BY-SA 4.0",
+      "redistributionAllowed": true,
+      "shareAlikeRequired": true,
+      "sourceUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "source": {
+        "url": "https://api.openaq.org/v3/licenses/30",
+        "checked_utc": "2026-12-14T02:21:50.621044+00:00",
+        "http_status": 200
+      }
+    },
+    {
+      "attributionRequired": false,
+      "commercialUseAllowed": true,
+      "id": 33,
+      "modificationAllowed": true,
+      "name": "US Public Domain",
+      "redistributionAllowed": true,
+      "shareAlikeRequired": false,
+      "sourceUrl": "http://www.usa.gov/publicdomain/label/1.0/",
+      "source": {
+        "url": "https://api.openaq.org/v3/licenses/33",
+        "checked_utc": "2026-12-14T02:21:50.980276+00:00",
+        "http_status": 200
+      }
+    },
+    {
+      "attributionRequired": true,
+      "commercialUseAllowed": true,
+      "id": 41,
+      "modificationAllowed": true,
+      "name": "CC BY 4.0",
+      "redistributionAllowed": true,
+      "shareAlikeRequired": false,
+      "sourceUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "source": {
+        "url": "https://api.openaq.org/v3/licenses/41",
+        "checked_utc": "2026-12-14T02:21:51.324361+00:00",
+        "http_status": 200
+      }
+    }
+  ]
+}

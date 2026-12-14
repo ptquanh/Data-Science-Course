@@ -1,0 +1,23 @@
+{
+  "version": "1.1",
+  "declared_local_date": "2026-12-11",
+  "warmup_start_utc": "2026-12-13T00:00:00Z",
+  "target_start_utc": "2026-12-16T00:00:00Z",
+  "target_end_exclusive_utc": "2027-03-16T00:00:00Z",
+  "station_id": "cmt8",
+  "target_hours_utc": [0, 6, 12, 18],
+  "lead_hours": [12, 24, 36, 48, 72],
+  "schedule_minutes": 10,
+  "nominal_lead_definition": "valid_time_utc minus model_init_time_utc",
+  "effective_lead_definition": "valid_time_utc minus decision_time_utc from actual issuance",
+  "activation_rule": "Keep planned boundary; log any missed cycles, and do not activate a nominal operational comparison unless the entire 72h warm-up has heartbeat evidence. Never backfill receipt timestamps or append an expired prediction.",
+  "warmup_max_heartbeat_gap_minutes": 25,
+  "comparison": "Paired on identical forecast keys with subsequently observed labels, reported by nominal lead and effective lead. Compare only models enabled throughout the window.",
+  "active_models": ["B0", "B3", "RF_TIME_NOAA"],
+  "retrospective_only_models": ["B1", "B2", "B4", "M1", "M2", "M3", "RF_NO_GRID"],
+  "activation_notes": "Full models require immutable feature-level receipts and validated equivalence to the historical CMT8 hourly labels, IEM and rolling residual definitions. Daily archive receipts do not establish individual measurement availability.",
+  "frozen_training_start": "2025-09-01",
+  "frozen_training_end_exclusive": "2026-09-01",
+  "frozen_assumed_delay_h": 3,
+  "fixed_random_forest_parameters": "benchmark_protocol.json:random_forest"
+}

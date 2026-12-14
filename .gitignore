@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+*.egg-info/
+/data/
+/releases/
+/GlobalAirBench_Course_Release*_Review.zip
+/GlobalAirBench_Course_Release*_Full.zip
+
+/build/
+/dist/
