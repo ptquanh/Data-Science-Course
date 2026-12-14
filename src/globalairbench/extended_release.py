@@ -1,4 +1,8 @@
 """Publish verified Extended History geographic and temporal milestones."""
+from collections import Counter
+import csv
+import gzip
+import json
 import shutil
 from uuid import uuid4
 
@@ -41,6 +45,10 @@ def coverage(db, stage, course):
                sum(weather_joined_hours) AS weather_joined_hours
         FROM station_year GROUP BY station_id ORDER BY station_id
         """, stage / "station_history.csv")
+    output_csv(db, """
+        SELECT s.*,g.geography_id,g.geography_name FROM observed_sensor_coverage s
+        JOIN station_geography g USING(location_id) ORDER BY station_id,pollutant,sensor_id
+        """, stage / "sensor_coverage.csv")
     yearly = db.execute(f"""
         SELECT year_utc,count(*) AS stations,sum(observed_hours) AS station_hours,
                sum(pm25_hours) AS pm25_hours,sum(weather_joined_hours) AS weather_joined_hours
@@ -50,10 +58,31 @@ def coverage(db, stage, course):
             for year,stations,hours,pm25,weather in yearly}
 
 
+def checkpoint_audit(stage, partitions):
+    archive_audit = Counter()
+    with (stage / "archive_rejections.csv").open("w", encoding="utf-8", newline="") as stream:
+        fields = ("station_id","start_utc","end_utc","source_key","etag","reason")
+        writer = csv.DictWriter(stream, fieldnames=fields)
+        writer.writeheader()
+        for directory, result in partitions:
+            archive_audit.update(result.get("audit", {}))
+            for counter in ("unrecognized_sensor_records","archive_rejected_objects"):
+                archive_audit[counter] += result.get(counter, 0)
+            if result.get("archive_rejected_objects"):
+                with gzip.open(directory / "source.jsonl.gz", "rt", encoding="utf-8") as index:
+                    for line in index:
+                        obj = json.loads(line)
+                        if obj.get("rejected"):
+                            writer.writerow(dict(station_id=result["station_id"],start_utc=result["start"],
+                                                 end_utc=result["end"],source_key=obj["key"],etag=obj["etag"],
+                                                 reason=obj["rejected"]))
+    return dict(archive_audit)
+
+
 def freeze_extended(root, raw, course, parent, destination):
     destination = destination.resolve()
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with exclusive(destination.parent / "release.lock"):
+    with exclusive(destination.parent / "release.lock"), exclusive(root / "live.worker.lock", timeout=45):
         if destination.exists() or destination.is_relative_to(parent.resolve()) or destination.is_relative_to(course.resolve()):
             raise ValueError("Choose a new independent Extended History snapshot directory")
         verify(parent)
@@ -104,10 +133,12 @@ def freeze_extended(root, raw, course, parent, destination):
                 remove_temporary(stage / ".duckdb-spill", stage)
             plan = load(root / "plan.json")
             request_counts = write_provenance(stage, root, raw, partitions, include_discovery=False)
+            audit = checkpoint_audit(stage, partitions)
             manifest = dict(metrics, generated_utc=cutoff, planned_start_utc=plan["start_utc"],
                             planned_archive_cutoff_utc=plan["cutoff_utc"], storage_version="global-sparse-1",
                             scope="Extended History progress milestone with measured partial history",
-                            queue_status=status, request_counts=request_counts, schema_version="1.1.0",
+                            queue_status=status, request_counts=request_counts, historical_checkpoint_audit=audit,
+                            schema_version="1.1.0",
                             partition_count=sum(1 for _ in (stage / "table").rglob("*.parquet")),
                             processed_parquet_bytes=sum(p.stat().st_size for p in (stage / "table").rglob("*.parquet")),
                             added_station_hours=metrics["row_count"] - load(parent / "manifest.json")["row_count"],

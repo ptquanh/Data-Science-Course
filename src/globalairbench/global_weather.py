@@ -39,7 +39,7 @@ class NativeERA5:
         import xarray
 
         source = icechunk.s3_storage(bucket="earthmover-icechunk-era5", prefix="icechunkV2",
-                                     region="us-east-1", anonymous=True)
+                                     region="us-east-1", anonymous=True, network_stream_timeout_seconds=25)
         self.session = icechunk.Repository.open(source).readonly_session("main")
         self.snapshot = str(self.session.snapshot_id)
         self.dataset = xarray.open_zarr(self.session.store, group="single/temporal", consolidated=False, chunks=None)
@@ -218,13 +218,23 @@ def backfill_weather(root, raw, baseline, *, source, phase, limit, station_ids=(
         if len(selected) >= limit:
             break
     raw_weather = cache_root or root / "weather"
+    failures = []
+    weather_errors = (HttpError, OSError, ValueError)
     if source == "native" and selected:
-        model = NativeERA5()
+        from icechunk import IcechunkError
+
+        weather_errors += (IcechunkError,)
+        try:
+            model = NativeERA5()
+        except weather_errors as error:
+            failures.append(dict(reason=type(error).__name__, scope="native_archive_initialization",
+                                 deferred_tasks=len(selected)))
+            selected = []
     schema = baseline_schema(baseline)
     names = ["station_id", "datetime_utc", *WEATHER, "elevation", "weather_grid_latitude", "weather_grid_longitude",
              "weather_fetched_at", "weather_model", "weather_product", "weather_run"]
     weather_schema = pa.schema([schema.field(name) for name in names])
-    successes, failures = [], []
+    successes = []
     hits = misses = 0
     groups = defaultdict(list)
     with exclusive(root / "weather.worker.lock", timeout=4):
@@ -276,7 +286,7 @@ def backfill_weather(root, raw, baseline, *, source, phase, limit, station_ids=(
                             start=start.isoformat(), end=end.isoformat(), file=target.name)
                 save(directory / f"{jobkey}.json", item)
                 successes.append(item)
-            except (HttpError, OSError, ValueError) as error:
+            except weather_errors as error:
                 failures.append(dict(station_id=station["station_id"], reason=type(error).__name__,
                                      http_status=getattr(error, "status", None)))
     result = dict(source=source, phase=phase, started=started, finished=utcnow().isoformat(),

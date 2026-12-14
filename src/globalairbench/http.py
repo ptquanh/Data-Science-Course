@@ -32,6 +32,10 @@ class HttpError(ValueError):
         super().__init__(f"{provider}: HTTP {status}")
 
 
+class NonRetryableResponse(ValueError):
+    """Response contents establish a permanent error for this object version."""
+
+
 class Budget:
     def __init__(self, limits, ledger=None, clock=time, pause=sleep):
         self.limits, self.clock, self.pause = limits, clock, pause
@@ -113,7 +117,8 @@ class Http:
             except (requests.RequestException, ValueError) as error:
                 self._record(provider, url, params, weight, attempt, response, type(error).__name__)
                 status = getattr(error, "status", None)
-                if attempt + 1 == self.attempts or status is not None and status != 429 and status < 500:
+                if (isinstance(error, NonRetryableResponse) or attempt + 1 == self.attempts
+                        or status is not None and status != 429 and status < 500):
                     raise
                 self.pause(retry_delay(response if status == 429 else None, attempt))
 

@@ -10,7 +10,7 @@ import re
 from urllib.parse import quote
 import xml.etree.ElementTree as ET
 
-from .http import utcnow
+from .http import NonRetryableResponse, utcnow
 from .stations import POLLUTANTS
 from .storage import identity, load, save, write
 
@@ -20,7 +20,7 @@ PREFIX = "records/csv.gz/locationid={location}/year={year}/"
 REQUIRED = {"location_id", "location", "datetime", "lat", "lon", "parameter", "value"}
 
 
-class ArchiveLocationMismatch(ValueError):
+class ArchiveLocationMismatch(NonRetryableResponse):
     """The published object belongs to a different location than its S3 key."""
 
 

@@ -23,7 +23,7 @@ from .openaq import ArchiveLocationMismatch, cached_object, fetch_object, list_o
 from .processing import prepare_measurements, select_observations, station_hour
 from .release import sha256
 from .stations import POLLUTANTS
-from .storage import canonical, exclusive, load, promote, save, write
+from .storage import canonical, exclusive, identity, load, promote, save, write
 
 VALID = [f"{pollutant}_valid" for pollutant in POLLUTANTS]
 MIN_FREE = 10 * 1024**3
@@ -46,16 +46,26 @@ def get_archive(http, raw, station, start, end, minimum):
                for obj in list_objects(http, raw, location, year, first, last)]
     rows, inventory, stats = [], [], Counter(indexed=len(objects))
     for obj in objects:
+        rejection_path = None
+        if station.get("historical_period_selection"):
+            rejection_path = raw / str(location) / "rejected" / f"{identity([obj['key'], obj['etag']])}.json"
+            rejected = load(rejection_path)
+            if rejected:
+                stats["archive_rejected_objects"] += 1
+                inventory.append(rejected)
+                continue
         result = cached_object(raw, location, obj)
         if result is None:
             reserve_disk(raw.parent, minimum + obj["size"] * 3)
             try:
                 stats["downloaded"] += fetch_object(http, raw, location, obj)
             except ArchiveLocationMismatch:
-                if not station.get("historical_period_selection"):
+                if rejection_path is None:
                     raise
                 stats["archive_rejected_objects"] += 1
-                inventory.append(dict(obj, rejected="location_id_mismatch", checked_at=utcnow().isoformat()))
+                rejected = dict(obj, rejected="location_id_mismatch", checked_at=utcnow().isoformat())
+                save(rejection_path, rejected)
+                inventory.append(rejected)
                 continue
             result = cached_object(raw, location, obj)
         if result is None:
@@ -192,7 +202,7 @@ def selection_where(phase, wave, retry, extra):
 
 
 def collection(root, raw, baseline, *, phase, limit, workers, wave="all", retry=False,
-               underserved=False, min_free=MIN_FREE):
+               underserved=False, min_free=MIN_FREE, year=None):
     started = utcnow().isoformat()
     begin = monotonic()
     if not 1 <= workers <= 32 or limit <= 0:
@@ -208,6 +218,9 @@ def collection(root, raw, baseline, *, phase, limit, workers, wave="all", retry=
         with ThreadPoolExecutor(max_workers=workers) as pool:
             while len(seen) < limit:
                 where, params = selection_where(phase, wave, retry, underserved)
+                if year is not None:
+                    where += " AND t.start_utc<? AND t.end_utc>=?"
+                    params.extend((f"{year+1}-01-01T00:00:00+00:00", f"{year}-01-01T00:00:00+00:00"))
                 time_order = ("t.start_utc DESC," if wave == "uncovered" else
                               "t.start_utc," if phase in {"H20", "H24", "CATALOG"} else "")
                 retry_order = "t.state='pending'," if retry else ""
@@ -250,13 +263,13 @@ def collection(root, raw, baseline, *, phase, limit, workers, wave="all", retry=
                 print(json.dumps(dict(phase=phase, wave=wave, attempted=len(seen), **stats)), flush=True)
                 if stats["blocked"]:
                     break
-    result = dict(phase=phase, wave=wave, started=started, finished=utcnow().isoformat(),
+    result = dict(phase=phase, wave=wave, year=year, started=started, finished=utcnow().isoformat(),
                   elapsed_seconds=round(monotonic() - begin, 2), attempted=len(seen), log=http.log.name, **stats)
     save(root / "runs" / f"archive-{phase}-{utcnow():%Y%m%dT%H%M%S}-{os.getpid()}.json", result)
     return result
 
 
-def live_refresh(root, raw, baseline, *, mode, limit, station_ids=(), hours=120, workers=5, cooldown=20):
+def live_refresh(root, raw, baseline, *, mode, limit, station_ids=(), hours=120, workers=5, cooldown=20, refresh=False):
     if not openaq_key():
         raise ValueError("OPENAQ_API_KEY is required for global live refresh")
     if not 1 <= limit <= 100 or not 1 <= workers <= 8 or not 1 <= hours <= 30 * 24:
@@ -319,7 +332,7 @@ def live_refresh(root, raw, baseline, *, mode, limit, station_ids=(), hours=120,
                     archive[location] = get_archive(http, raw / "s3", station, start, now, MIN_FREE)
             statuses = {} if mode == "reconcile" else collect_live(
                 http, live_root, batch, end=now, backfill_hours=hours, workers=workers,
-                archive_watermarks=watermarks)
+                archive_watermarks=watermarks, refresh=refresh)
             for station in batch:
                 location = station["location_id"]
                 selected_rows = list(live_rows(live_root, station))

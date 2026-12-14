@@ -3,8 +3,10 @@ from datetime import UTC, datetime, timedelta
 import duckdb
 
 from globalairbench.extended_history import available_ranges, missing_ranges
+from globalairbench import global_collection
 from globalairbench.global_collection import period_sensors
 from globalairbench.learning_curve import FEATURES, pairs
+from globalairbench.openaq import ArchiveLocationMismatch
 from globalairbench.processing import licenses_at
 
 START = datetime(2020,1,1,tzinfo=UTC)
@@ -31,6 +33,22 @@ def test_historical_sensor_has_measured_coverage_and_matches_deployment():
     row = dict(datetime_utc=START+HOUR,pollutant="pm25",value=10.,unit="ug/m3",latitude=0.,longitude=0.)
     actual = period_sensors(site,START,START+3*HOUR,[dict(row,sensor_id=19),dict(row,sensor_id=54,latitude=5.)])
     assert actual["selected_sensors"] == {"pm25":19}
+
+
+def test_history_quarantines_archive_objects_with_the_wrong_location(tmp_path, monkeypatch):
+    root = tmp_path / "s3"
+    root.mkdir()
+    monkeypatch.setattr(global_collection,"list_objects",lambda *args: [{"key":"wrong", "size":200, "etag":"etag"}])
+    monkeypatch.setattr(global_collection,"cached_object",lambda *args: None)
+    def reject(*args):
+        raise ArchiveLocationMismatch("Expected another location")
+    monkeypatch.setattr(global_collection,"fetch_object",reject)
+    start = START + timedelta(days=15)
+    rows, inventory, counts = global_collection.get_archive(
+        None,root,dict(location_id=1100,historical_period_selection=True),start,start+HOUR,0)
+    assert rows == []
+    assert inventory[0]["rejected"] == "location_id_mismatch"
+    assert counts["archive_rejected_objects"] == 1
 
 
 def test_learning_pairs_use_exact_times_and_do_not_cross_the_frozen_split():

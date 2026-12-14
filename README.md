@@ -9,7 +9,7 @@ GlobalAirBench là bộ dữ liệu theo giờ UTC cấp trạm cho đồ án Kh
 | Course Release v1.1 | Huấn luyện và đánh giá ML với các tập train, validation và test đã đóng băng. [Bàn giao v1.1](reports/COURSE_V11_FINAL_STATUS.md) |
 | Global Expansion | EDA và visualization toàn cầu. Đây là mốc độ phủ địa lý từ phần lịch sử OpenAQ đã thu thập. Dùng bản hiệu chỉnh tại `releases/global-full/milestone-20261214-geography-metadata-v1/`. [Bàn giao Global Expansion](reports/GLOBAL_EXPANSION_20261214.md) |
 | Rolling Dataset | Live forecasting và time recommendation cho các trạm vượt qua kiểm tra dữ liệu và độ mới. [Quy trình cập nhật](docs/LIVE_UPDATE.md) |
-| Extended History | Lịch sử bổ sung cho EDA theo thời gian và các cửa sổ training 1, 2, 4 và 6 năm. Validation và test đọc từ Course v1.1. [Quy trình Extended History](docs/EXTENDED_HISTORY.md) |
+| Extended History | Lịch sử bổ sung cho EDA theo thời gian và các cửa sổ training 1, 2, 4 và 6 năm. Validation và test đọc từ Course v1.1. [Các mốc Extended History](reports/EXTENDED_HISTORY_20261214.md) |
 
 Global Expansion có 26.715 địa điểm trong catalog và 465 trạm có quan trắc trong snapshot. Điều kiện benchmark được xác định trong Course v1.1 theo cấu hình và horizon. Điều kiện live được kiểm tra tại thời điểm phát hành dự báo trên Rolling Dataset. Cờ freshness của Global Expansion phản ánh thời điểm snapshot.
 

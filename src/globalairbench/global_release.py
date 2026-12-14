@@ -493,19 +493,22 @@ def preserved_observations(db, snapshot):
 def release_metrics(db, baseline):
     counts = ", ".join(f"count_if({p}_valid) AS {p}" for p in POLLUTANTS)
     masks = " OR ".join(f"{p}_valid IS DISTINCT FROM ({p} IS NOT NULL)" for p in POLLUTANTS)
+    invalid_values = " OR ".join(f"{p}_valid AND ({p}<0 OR NOT isfinite({p}))" for p in POLLUTANTS)
     counts_weather = ", ".join(f"count({p}) AS {p}" for p in WEATHER)
     row = db.execute(f"""
         SELECT count(*) AS row_count,count(DISTINCT station_id) AS stations,
                count(DISTINCT country) AS countries,count(DISTINCT continent) AS continents,
                count(*)-count(DISTINCT (station_id,datetime_utc)) AS duplicate_keys,
                count_if({masks}) AS invalid_masks,count_if(NOT ({HAS_AQ})) AS empty_hours,
+               count_if({invalid_values}) AS invalid_pollutant_values,
                count_if(station_id IS NULL OR datetime_utc IS NULL) AS null_keys,
                count_if(date_trunc('hour',datetime_utc)!=datetime_utc) AS off_hour,
                count_if(pm25_valid AND pm25_fetched_at IS NULL) AS pm25_missing_receipt,
                min(datetime_utc)::VARCHAR AS first_utc,max(datetime_utc)::VARCHAR AS latest_utc
         FROM {TABLE}
         """).fetchdf().iloc[0].to_dict()
-    for field in ("duplicate_keys", "invalid_masks", "empty_hours", "null_keys", "off_hour", "pm25_missing_receipt"):
+    for field in ("duplicate_keys", "invalid_masks", "invalid_pollutant_values", "empty_hours", "null_keys",
+                  "off_hour", "pm25_missing_receipt"):
         if row[field]:
             raise ValueError(f"Global milestone violates {field}: {row[field]}")
     value_counters = db.execute(f"SELECT {counts} FROM {TABLE}").fetchdf().iloc[0].to_dict()

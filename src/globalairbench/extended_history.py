@@ -219,6 +219,7 @@ def main():
     archive.add_argument("--tasks", type=int, required=True)
     archive.add_argument("--workers", type=int, default=32)
     archive.add_argument("--retry", action="store_true")
+    archive.add_argument("--year", type=int, help="Limit work to tasks intersecting this year")
     early = actions.add_parser("probe-early")
     early.add_argument("--limit", type=int, default=12)
     weather = actions.add_parser("weather")
@@ -230,6 +231,7 @@ def main():
     live.add_argument("--eligible-observed", action="store_true")
     live.add_argument("--limit", type=int, default=4)
     live.add_argument("--hours", type=int, default=48)
+    live.add_argument("--refresh", action="store_true")
     freeze = actions.add_parser("freeze")
     freeze.add_argument("destination", type=Path)
     curve = actions.add_parser("learning-curve")
@@ -241,8 +243,10 @@ def main():
     elif args.command == "status":
         result = queue_progress(args.root)
     elif args.command == "archive":
+        if args.year is not None and not START.year <= args.year <= utcnow().year:
+            parser.error("Choose a year within the Extended History target period")
         result = collection(args.root, args.raw, args.course, phase=args.phase, limit=args.tasks,
-                            workers=args.workers, retry=args.retry)
+                            workers=args.workers, retry=args.retry, year=args.year)
     elif args.command == "weather":
         from .global_weather import backfill_weather
 
@@ -259,7 +263,7 @@ def main():
                 raise ValueError("There are no active stations in the planned priority cohorts")
         result = live_refresh(args.root, args.raw, args.course,
                               mode="scheduled" if args.eligible_observed else "priority",
-                              limit=args.limit, station_ids=ids, hours=args.hours, cooldown=0)
+                              limit=args.limit, station_ids=ids, hours=args.hours, cooldown=0, refresh=args.refresh)
     elif args.command == "freeze":
         from .extended_release import freeze_extended
 
