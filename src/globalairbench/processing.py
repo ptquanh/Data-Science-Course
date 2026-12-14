@@ -62,7 +62,7 @@ def licenses_at(station, hour):
     active = [entry for entry in station["licenses"]
               if (not entry["start"] or entry["start"] <= day) and
                  (not entry["end"] or day <= entry["end"])]
-    if not active or any(entry["name"] not in REUSE for entry in active):
+    if not active or any(not entry.get("verified_reuse", entry["name"] in REUSE) for entry in active):
         return None
     return " | ".join(sorted({entry["name"] for entry in active}))
 

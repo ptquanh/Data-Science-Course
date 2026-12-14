@@ -101,8 +101,11 @@ def sha256(path):
 
 
 def view(connection, root):
-    path = (root / "table/year=*/*.parquet").resolve().as_posix().replace("'", "''")
-    connection.execute(VIEW_SQL.replace("table/year=*/*.parquet", path))
+    course_pattern = "table/year=*/*.parquet"
+    global_pattern = "table/year=*/month=*/*.parquet"
+    pattern = global_pattern if (root / "views.sql").is_file() else course_pattern
+    path = (root / pattern).resolve().as_posix().replace("'", "''")
+    connection.execute(VIEW_SQL.replace(course_pattern, path))
 
 
 def benchmark_layout(frame, directory):
