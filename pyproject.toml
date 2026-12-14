@@ -12,7 +12,7 @@ dependencies = ["requests>=2.32", "pandas>=2.2,<4", "pyarrow>=17", "duckdb>=1.2"
 test = ["pytest>=8"]
 forecast = ["lightgbm>=4.5", "scikit-learn>=1.6"]
 global-weather = ["icechunk>=2,<3", "xarray>=2025", "zarr>=3,<4", "numcodecs[pcodec]>=0.17"]
-global-map = ["matplotlib>=3.9"]
+global-map = ["matplotlib>=3.9", "shapely>=2"]
 
 [project.scripts]
 globalairbench = "globalairbench.cli:main"

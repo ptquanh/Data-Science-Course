@@ -2,7 +2,6 @@
 from collections import Counter, defaultdict
 from contextlib import closing
 from datetime import timedelta
-from pathlib import Path
 import gzip
 import json
 import re
@@ -14,6 +13,8 @@ import duckdb
 import pandas as pd
 import pyarrow.parquet as pq
 
+from .geography import SOURCE as GEOGRAPHY_SOURCE, audit_geography
+from .global_catalog import export_sensor_details
 from .global_collection import baseline_schema, verified_result
 from .global_queue import queue_connect
 from .http import LIMITS, utcnow
@@ -154,6 +155,13 @@ def materialize(db, stage, baseline, partitions, weather):
         months.append((begin, end, temp))
     features = feature_sql()
     select = ", ".join(f"{features[name]} AS {name}" if name in features else name for name in schema.names)
+    geography = stage / "catalog" / "geography.parquet"
+    attach = ""
+    output_fields = "a.*"
+    if geography.is_file():
+        attach = f"LEFT JOIN {pq_scan([geography])} g USING(location_id)"
+        output_fields += (" REPLACE (coalesce(g.country,a.country) AS country, "
+                          "coalesce(g.continent,a.continent) AS continent)")
     for index, (begin, end, temp) in enumerate(months):
         if pq.ParquetFile(temp).metadata.num_rows == 0:
             continue
@@ -169,7 +177,8 @@ def materialize(db, stage, baseline, partitions, weather):
                     WHERE datetime_utc >= {history} AND datetime_utc < {hi}
                     WINDOW time_range AS (PARTITION BY station_id ORDER BY datetime_utc)
                 )
-                SELECT * FROM exact_features WHERE datetime_utc >= {lo} ORDER BY station_id, datetime_utc
+                SELECT {output_fields} FROM exact_features a {attach}
+                WHERE a.datetime_utc >= {lo} ORDER BY a.station_id,a.datetime_utc
             ) TO {literal(target.as_posix())} (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE 32768)
             """)
     remove_temporary(intermediates, stage)
@@ -192,6 +201,17 @@ SELECT * FROM read_parquet('{TABLE_GLOB}', hive_partitioning=false);
 CREATE OR REPLACE VIEW global_station_catalog AS
 SELECT * FROM read_parquet('catalog/locations.parquet');
 
+CREATE OR REPLACE VIEW station_geography AS
+SELECT * FROM read_parquet('catalog/geography.parquet');
+
+CREATE OR REPLACE VIEW global_sensor_catalog AS
+SELECT s.*,c.first AS location_first_utc,c.latest AS location_latest_utc,
+       d.first_utc AS sensor_first_utc,d.latest_utc AS sensor_latest_utc,
+       d.checked_at_utc AS sensor_checked_at_utc,d.method AS sensor_details_method
+FROM read_parquet('catalog/sensors.parquet') s
+JOIN global_station_catalog c USING (location_id)
+LEFT JOIN read_parquet('catalog/sensor_details.parquet') d USING(location_id,sensor_id);
+
 CREATE OR REPLACE VIEW station_observation_coverage AS
 SELECT station_id, location_id, any_value(station_name) AS station_name, any_value(country) AS country,
        any_value(continent) AS continent, any_value(latitude) AS latitude, any_value(longitude) AS longitude,
@@ -201,12 +221,15 @@ SELECT station_id, location_id, any_value(station_name) AS station_name, any_val
 FROM {TABLE} GROUP BY station_id, location_id;
 
 CREATE OR REPLACE VIEW world_station_map AS
-SELECT c.location_id, coalesce(o.station_id,c.station_id) AS station_id, c.station_name, c.country, c.continent,
+SELECT c.location_id, coalesce(o.station_id,c.station_id) AS station_id, c.station_name,
+       coalesce(o.country,g.country,c.country) AS country, coalesce(o.continent,g.continent,c.continent) AS continent,
+       g.reported_country, g.reported_continent, g.geography_status,
        c.latitude, c.longitude, c.activity, c.eligibility, c.first, c.latest AS latest_metadata_utc,
        c.has_pm25 AS catalog_pm25, c.has_other_pollutants AS catalog_other_pollutants,
        coalesce(o.observed_hours,0) AS observed_hours, coalesce(o.pm25_hours,0) AS pm25_hours,
        o.latest_observation_utc
-FROM global_station_catalog c LEFT JOIN station_observation_coverage o USING (location_id);
+FROM global_station_catalog c LEFT JOIN station_geography g USING (location_id)
+LEFT JOIN station_observation_coverage o USING (location_id);
 
 CREATE OR REPLACE VIEW station_clusters_1_degree AS
 SELECT CAST(floor(latitude) AS INTEGER) AS latitude_bin, CAST(floor(longitude) AS INTEGER) AS longitude_bin,
@@ -216,6 +239,10 @@ FROM world_station_map WHERE latitude IS NOT NULL AND longitude IS NOT NULL GROU
 CREATE OR REPLACE VIEW country_coverage AS
 SELECT country, count(*) AS discovered_stations, count_if(eligibility='eligible_metadata') AS eligible_stations,
        count_if(observed_hours>0) AS observed_stations, count_if(pm25_hours>0) AS pm25_stations,
+       count_if(observed_hours>0 AND geography_status IN ('confirmed_polygon','corrected_polygon'))
+           AS station_coordinates_confirmed,
+       count_if(observed_hours>0 AND geography_status IN ('confirmed_near_coast','corrected_near_coast'))
+           AS station_coordinates_matched_near_coast,
        sum(observed_hours) AS observed_hours, avg(CAST(observed_hours>0 AS INT)) AS observed_share_of_catalog
 FROM world_station_map GROUP BY country;
 
@@ -290,7 +317,9 @@ SELECT *, observed_hours::DOUBLE/hours_within_observed_span AS observed_hour_sha
 
 def install_views(db, root, cutoff):
     sql = sql_views(cutoff)
-    for relative in (TABLE_GLOB, "catalog/locations.parquet", "course_v11/station_eligibility.json"):
+    for relative in (TABLE_GLOB, "catalog/locations.parquet", "catalog/sensors.parquet", "catalog/sensor_details.parquet",
+                     "catalog/geography.parquet",
+                     "course_v11/station_eligibility.json"):
         sql = sql.replace(literal(relative), literal((root / relative).resolve().as_posix()))
     db.execute(sql)
 
@@ -311,13 +340,17 @@ def write_provenance(stage, root, raw, partitions):
                 for line in log:
                     try:
                         entry = json.loads(line)
-                        if path.name not in logs and not (entry["url"] in discovery_urls
-                                                         and timestamp(entry["time"]) >= discovery_from):
+                        params = entry.get("params") or {}
+                        is_discovery = entry["url"] in discovery_urls and timestamp(entry["time"]) >= discovery_from
+                        is_benchmark = (entry["provider"] == "open-meteo" and benchmark.get("start")
+                                        and params.get("start_date") == benchmark["start"][:10]
+                                        and params.get("end_date") == benchmark["end"][:10]
+                                        and timestamp(entry["time"]) >= discovery_from)
+                        if path.name not in logs and not (is_discovery or is_benchmark):
                             continue
                     except (ValueError, KeyError):
                         continue
                     # Continuation tokens are opaque service state, unnecessary for review.
-                    params = entry.get("params") or {}
                     safe = {key: value for key, value in params.items()
                             if not any(x in key.lower() for x in ("key", "token", "authorization", "secret"))}
                     copied = {key: entry[key] for key in ("time", "provider", "url", "weight", "attempt", "status",
@@ -425,6 +458,17 @@ def release_metrics(db, baseline):
         """).fetchall()
     freshness = db.execute("SELECT freshness,count(*) FROM station_freshness GROUP BY freshness").fetchall()
     weather_products = db.execute(f"SELECT weather_model,count(*) FROM {TABLE} GROUP BY ALL").fetchall()
+    geo = db.execute("""
+        SELECT geography_status,count(*) FROM world_station_map WHERE observed_hours>0 GROUP BY ALL
+        """).fetchall()
+    spatial_countries = db.execute("""
+        SELECT count(DISTINCT country) FROM world_station_map WHERE observed_hours>0
+        AND geography_status IN ('confirmed_polygon','corrected_polygon')
+        """).fetchone()[0]
+    spatial_countries_coastal = db.execute("""
+        SELECT count(DISTINCT country) FROM world_station_map WHERE observed_hours>0
+        AND geography_status IN ('confirmed_polygon','corrected_polygon','confirmed_near_coast','corrected_near_coast')
+        """).fetchone()[0]
     frozen_sql = pq_scan(sorted((baseline / "table").rglob("*.parquet")))
     # Check all six valid baseline fields at their original keys, including overlapping live rows.
     preserve = " OR ".join(f"(a.{p}_valid AND a.{p} IS DISTINCT FROM b.{p})" for p in POLLUTANTS)
@@ -436,10 +480,12 @@ def release_metrics(db, baseline):
     return dict(row, columns=len(db.execute(f"DESCRIBE {TABLE}").fetchall()), valid_by_pollutant=value_counters,
                 weather_by_variable=weather_counters, baseline_observation_mismatches=check,
                 weather_products={k or "missing": v for k, v in weather_products},
-                by_continent={key: dict(stations=n,countries=c) for key,n,c in by_region}, freshness=dict(freshness))
+                by_continent={key: dict(stations=n,countries=c) for key,n,c in by_region}, freshness=dict(freshness),
+                geography_observed_stations=dict(geo), countries_with_polygon_verified_observations=spatial_countries,
+                countries_with_polygon_or_coastal_match=spatial_countries_coastal)
 
 
-def freeze(root, raw, baseline, destination, natural_earth):
+def freeze(root, raw, baseline, destination, natural_earth, map_units):
     if destination.exists():
         raise FileExistsError("Choose a new immutable milestone directory")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]+", destination.name):
@@ -448,7 +494,8 @@ def freeze(root, raw, baseline, destination, natural_earth):
     stage = destination.parent / f".{destination.name}-{uuid4().hex}"
     started = monotonic()
     with exclusive(destination.parent / "release.lock"), exclusive(root / "archive.worker.lock", timeout=4), \
-            exclusive(root / "live.worker.lock", timeout=4), exclusive(root / "weather.worker.lock", timeout=4):
+            exclusive(root / "live.worker.lock", timeout=4), exclusive(root / "weather.worker.lock", timeout=4), \
+            exclusive(root / "sensor-detail.worker.lock", timeout=4):
         if destination.exists():
             raise FileExistsError(destination)
         stage.mkdir()
@@ -469,12 +516,24 @@ def freeze(root, raw, baseline, destination, natural_earth):
             (stage / "catalog").mkdir()
             for name in ("locations.parquet", "sensors.parquet", "countries.json", "providers.json", "licenses.json"):
                 shutil.copyfile(root / "catalog" / name, stage / "catalog" / name)
+            audit_geography(stage / "catalog" / "locations.parquet", map_units, stage / "catalog" / "geography.parquet")
+            summary["sensor_details"] = export_sensor_details(root, stage / "catalog" / "sensor_details.parquet")
+            with duckdb.connect() as audit:
+                n, links, ids = audit.execute("""
+                    SELECT count(*),count(DISTINCT (location_id,sensor_id)),count(DISTINCT sensor_id)
+                    FROM read_parquet(?)
+                    """, [str(stage / "catalog" / "sensors.parquet")]).fetchone()
+            if n != summary["sensor_records"] or links != n:
+                raise ValueError("Catalog sensor count or unique station-sensor keys do not match")
+            summary["sensor_ids"] = ids
             save(stage / "catalog_summary.json", summary)
             (stage / "course_v11").mkdir()
             for name in ("station_eligibility.json", "station_eligibility_by_horizon.csv", "splits.json", "SHA256SUMS"):
                 shutil.copyfile(baseline / name, stage / "course_v11" / name)
             schema = load(baseline / "schema.json")
-            save(stage / "schema.json", dict(schema, storage_version=LAYOUT_VERSION, sparsity="valid observed AQ hours only"))
+            save(stage / "schema.json", dict(schema, storage_version=LAYOUT_VERSION, sparsity="valid observed AQ hours only",
+                                             geography="OpenAQ and Natural Earth point-in-polygon concordance; original "
+                                             "reported codes are in catalog/geography.parquet"))
             if (root / "weather_benchmark.json").exists():
                 shutil.copyfile(root / "weather_benchmark.json", stage / "weather_benchmark.json")
             if (root / "runs").exists():
@@ -493,6 +552,11 @@ def freeze(root, raw, baseline, destination, natural_earth):
                              "observed_sensor_coverage"):
                     path = (stage / f"{name}.csv").as_posix()
                     db.execute(f"COPY (SELECT * FROM {name} ORDER BY ALL) TO {literal(path)} (HEADER, FORMAT CSV)")
+                path = (stage / "observed_geography_audit.csv").as_posix()
+                db.execute(f"""COPY (
+                    SELECT s.station_id,s.latitude,s.longitude,g.* FROM station_observation_coverage s
+                    JOIN station_geography g USING(location_id) ORDER BY s.station_id
+                    ) TO {literal(path)} (HEADER, FORMAT CSV)""")
                 coverage_map(stage, natural_earth, db)
             if spill.exists():
                 remove_temporary(spill, stage)
@@ -507,7 +571,9 @@ def freeze(root, raw, baseline, destination, natural_earth):
                             partition_count=len(list((stage / "table").rglob("*.parquet"))),
                             elapsed_seconds=round(monotonic()-started, 2), baseline_rows=course["rows"],
                             baseline_sha256sums=sha256(baseline / "SHA256SUMS"),
-                            observed_station_map_source="https://www.naturalearthdata.com/about/terms-of-use/")
+                            observed_station_map_source="https://www.naturalearthdata.com/about/terms-of-use/",
+                            geography_source=GEOGRAPHY_SOURCE, geography_source_sha256=sha256(map_units),
+                            map_background_sha256=sha256(natural_earth))
             save(stage / "manifest.json", manifest)
             paths = sorted(path for path in stage.rglob("*") if path.is_file())
             write(stage / "SHA256SUMS", "".join(f"{sha256(path)}  {path.relative_to(stage).as_posix()}\n"
@@ -534,7 +600,9 @@ def verify(root):
         raise ValueError("Release has unchecked or absent files")
     with duckdb.connect() as db:
         manifest = load(root / "manifest.json")
-        install_views(db, root, manifest["generated_utc"])
+        db.execute("SET TimeZone='UTC'")
+        pattern = literal((root / TABLE_GLOB).resolve().as_posix())
+        db.execute(f"CREATE VIEW {TABLE} AS SELECT * FROM read_parquet({pattern}, hive_partitioning=false)")
         row = db.execute(f"SELECT count(*), count(DISTINCT (station_id,datetime_utc)) FROM {TABLE}").fetchone()
         if row != (manifest["row_count"], manifest["row_count"]):
             raise ValueError("Frozen manifest row count or key uniqueness is incorrect")
@@ -604,7 +672,10 @@ ERA5 from the Open-Meteo product. The native adapter does not validate
 precipitation and radiation, so they stay null in that product.
 
 `world_station_map` includes discovered stations and identifies those with
-observations. Station coordinates in `observed_stations.geojson` are measured
+observations. The geography audit retains original OpenAQ labels and checks
+coordinates against Natural Earth 1:10m map units. It corrects supported cases
+and marks unresolved boundary, coast and unmatched cases.
+Station coordinates in `observed_stations.geojson` are measured
 deployments. Country and continent coverage counts apply to the observed
 network. Monthly and hourly PM2.5 views aggregate readings within each station.
 Freshness uses the freeze time, not the current system clock.

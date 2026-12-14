@@ -1,7 +1,11 @@
 from datetime import UTC, datetime, timedelta
 
 import duckdb
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
 
+from globalairbench import geography
 from globalairbench.global_catalog import discover_global
 from globalairbench.global_queue import historical_ranges, queue_connect, split_pending_history
 from globalairbench.global_release import TABLE, feature_sql, verify_features
@@ -71,3 +75,27 @@ def test_sparse_lags_do_not_shift_across_gap_or_leak_current_hour():
                           FROM {TABLE} WHERE pm25 IN (3,6,26) ORDER BY pm25""").fetchall()
         assert data == [(3, None, 0, None, None), (6, 5, 3, 4, None), (26, 25, 23, 24, None)]
         assert verify_features(db, modulus=1) == 26
+
+
+def test_geographic_correction_preserves_reported_labels(tmp_path, monkeypatch):
+    pytest.importorskip("shapely")
+    from shapely.geometry import box
+
+    monkeypatch.setattr(geography, "map_units", lambda _: [
+        ("US", "North America", "United States", "Country", box(-100, 20, -70, 50)),
+        ("CN", "Asia", "China", "Country", box(90, 20, 119, 50)),
+    ])
+    source, result = tmp_path / "source.parquet", tmp_path / "audit.parquet"
+    pq.write_table(pa.Table.from_pylist([
+        dict(location_id=1, country="CN", continent="Asia", longitude=-80., latitude=30.),
+        dict(location_id=2, country="CN", continent="Asia", longitude=-69.99, latitude=30.),
+        dict(location_id=3, country="CN", continent="Asia", longitude=100., latitude=30.),
+        dict(location_id=4, country="CN", continent="Asia", longitude=-65., latitude=30.),
+    ]), source)
+    geography.audit_geography(source, tmp_path / "unused.geojson", result)
+    assert [(row["reported_country"], row["country"], row["geography_status"]) for row in pq.read_table(result).to_pylist()] == [
+        ("CN", "US", "corrected_polygon"),
+        ("CN", "US", "corrected_near_coast"),
+        ("CN", "CN", "confirmed_polygon"),
+        ("CN", "CN", "no_polygon_match"),
+    ]

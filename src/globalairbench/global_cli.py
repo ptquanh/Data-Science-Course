@@ -3,7 +3,7 @@ import argparse
 import json
 from pathlib import Path
 
-from .global_catalog import discover_global
+from .global_catalog import discover_global, sensor_details
 from .global_collection import collection, live_refresh, on_demand_forecast, queue_progress
 from .global_queue import export_and_plan, split_pending_history
 from .global_release import freeze, verify
@@ -24,6 +24,8 @@ def main():
     actions = parser.add_subparsers(dest="command", required=True)
     discover = actions.add_parser("discover")
     discover.add_argument("--max-pages", type=int)
+    sensor = actions.add_parser("sensor-details")
+    sensor.add_argument("--tasks", type=int, required=True)
     plan = actions.add_parser("plan")
     plan.add_argument("--cutoff", type=timestamp)
     actions.add_parser("split-history")
@@ -52,6 +54,7 @@ def main():
     release = actions.add_parser("freeze")
     release.add_argument("destination", type=Path)
     release.add_argument("--natural-earth", type=Path, required=True)
+    release.add_argument("--map-units", type=Path, required=True)
     check = actions.add_parser("verify")
     check.add_argument("snapshot", type=Path)
     args = parser.parse_args()
@@ -59,6 +62,8 @@ def main():
     match args.command:
         case "discover":
             result = discover_global(Http(raw / "logs"), root / "catalog", openaq_key(), max_pages=args.max_pages)
+        case "sensor-details":
+            result = sensor_details(Http(raw / "logs"), root, raw, openaq_key(), limit=args.tasks)
         case "plan":
             existing = load(root / "catalog_summary.json")
             cutoff = timestamp(existing["cutoff_utc"]) if existing else args.cutoff or last_complete(utcnow())
@@ -85,7 +90,7 @@ def main():
             result = backfill_weather(root, raw, baseline, source=args.source, phase=args.phase, limit=args.tasks,
                                       station_ids=args.station)
         case "freeze":
-            result = freeze(root, raw, baseline, args.destination, args.natural_earth)
+            result = freeze(root, raw, baseline, args.destination, args.natural_earth, args.map_units)
         case "verify":
             result = verify(args.snapshot)
     print(json.dumps(result, ensure_ascii=False, default=str))
