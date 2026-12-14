@@ -17,7 +17,7 @@ from requests import RequestException
 
 from .global_queue import queue_connect
 from .forecast import forecast
-from .http import Http, utcnow
+from .http import Budget, Http, utcnow
 from .live import collect_live, live_rows, openaq_key
 from .openaq import ArchiveLocationMismatch, cached_object, fetch_object, list_objects, rows_from_gzip, timestamp
 from .processing import prepare_measurements, select_observations, station_hour
@@ -202,21 +202,31 @@ def selection_where(phase, wave, retry, extra):
 
 
 def collection(root, raw, baseline, *, phase, limit, workers, wave="all", retry=False,
-               underserved=False, min_free=MIN_FREE, year=None):
+               underserved=False, min_free=MIN_FREE, year=None, s3_rate=None):
     started = utcnow().isoformat()
     begin = monotonic()
-    if not 1 <= workers <= 32 or limit <= 0:
-        raise ValueError("Use a positive bounded task limit and between 1 and 32 workers")
+    if not 1 <= workers <= (48 if s3_rate else 32) or limit <= 0:
+        raise ValueError("Use a positive task limit and a supported worker count")
+    if s3_rate is not None and not 1 <= s3_rate <= 72:
+        raise ValueError("Use 1–72 S3 attempts per second")
     raw.mkdir(parents=True, exist_ok=True)
     reserve_disk(raw, min_free)
     http, schema = Http(raw / "logs"), baseline_schema(baseline)
+    if s3_rate:
+        http.budgets["s3"] = Budget([(1,s3_rate)])
     stats = Counter()
     seen = set()
+    pause_marker = root / f"pause-{phase}.json"
+    paused = None
     with exclusive(root / "archive.worker.lock", timeout=4), closing(queue_connect(root)) as db:
         with db:
             db.execute("UPDATE tasks SET state='pending' WHERE state='running'")
         with ThreadPoolExecutor(max_workers=workers) as pool:
             while len(seen) < limit:
+                paused = load(pause_marker)
+                if paused:
+                    pause_marker.unlink()
+                    break
                 where, params = selection_where(phase, wave, retry, underserved)
                 if year is not None:
                     where += " AND t.start_utc<? AND t.end_utc>=?"
@@ -263,8 +273,10 @@ def collection(root, raw, baseline, *, phase, limit, workers, wave="all", retry=
                 print(json.dumps(dict(phase=phase, wave=wave, attempted=len(seen), **stats)), flush=True)
                 if stats["blocked"]:
                     break
-    result = dict(phase=phase, wave=wave, year=year, started=started, finished=utcnow().isoformat(),
+    result = dict(phase=phase, wave=wave, year=year, s3_rate=s3_rate or 32, started=started, finished=utcnow().isoformat(),
                   elapsed_seconds=round(monotonic() - begin, 2), attempted=len(seen), log=http.log.name, **stats)
+    if paused:
+        result["paused"] = paused
     save(root / "runs" / f"archive-{phase}-{utcnow():%Y%m%dT%H%M%S}-{os.getpid()}.json", result)
     return result
 

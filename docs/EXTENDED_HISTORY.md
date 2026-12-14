@@ -75,3 +75,53 @@ set by the UTC epoch. Evaluation uses every observed origin hour with a valid
 target at the exact horizon in its frozen split. The report lists actual
 training years, pair counts and fixed evaluation fingerprints. It reports
 every window, with dataset selection independent of the test scores.
+
+## Course handoff
+
+Use the previous Extended History milestone as the immutable input for a
+course handoff. The builder also checks the original Course v1.1 and Global
+Expansion values. It recomputes every retained lag and rolling value with an
+independent hourly index and traces every valid observation to its source.
+The package includes the capture-hour manifest, station-year coverage,
+archive rejections, API receipt inventory, test report and changelog.
+
+```powershell
+python -m pip install -e ".[forecast,global-map]"
+globalairbench-history freeze releases/extended-history/course-final-20261214 `
+  --inherit releases/extended-history/milestone-20261214-02 `
+  --test-report data/extended-history/course-final-tests.txt `
+  --zip releases/extended-history/GlobalAirBench_Extended_History_Course_Final.zip
+```
+
+The five investigated OpenAQ locations use minute-ending timestamps. The
+aggregate groups unique valid minute periods within an exact UTC hour using
+one sensor, pollutant and original unit. At least 45 distinct valid minutes
+are required. Each accepted mean is linked to the underlying S3 objects and
+count. S3 minute measurements were matched to API raw responses, and sampled
+means were checked against the API hourly observed counts and summary means.
+Other sampled subhour feeds with different durations or irregular timestamps
+remain outside this aggregation rule. Measurements with a documented hourly
+period at a shifted wall-clock boundary retain their original intervals.
+`inherited_minute_samples.csv` identifies exact-hour minute samples already
+accepted in the frozen input. Those inherited values are preserved.
+`offhour_source_exclusions.json` records the Almería PM minutes with a
+numeric placeholder in S3 and a matching null, flagged minute in v3. The
+aggregate excludes that source value before measuring completeness.
+
+The expanded learning report adds station-macro MAE and per-horizon RMSE.
+MSE skill is one minus model MSE divided by persistence MSE on the same
+forecast pairs. Persistence uses PM2.5 observed at the origin. The 95%
+intervals resample paired, circular seven-day UTC blocks shared across all
+stations and horizons, with 1,000 replicates and a fixed seed. These
+intervals describe the fitted models evaluated on the frozen pairs.
+The fitting and scoring inputs use a stable order by station, UTC origin
+and horizon so repeated runs with the same data retain the same pair order.
+
+The queue keeps CATALOG pending. A bounded archive invocation can finish its
+current batch and pause by consuming `pause-H20.json` or `pause-H24.json`
+from the history workspace. Later runs reuse the committed SQLite entries and
+raw object versions. The manifest records the exact acquisition state at
+freeze.
+
+[OpenAQ measurements and hourly aggregation](https://docs.openaq.org/resources/measurements) ·
+[OpenAQ period-ending timestamp standard](https://docs.openaq.org/using-the-api/dates-datetimes)

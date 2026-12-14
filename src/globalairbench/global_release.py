@@ -75,11 +75,23 @@ def feature_sql():
     return expressions
 
 
-def merge_month(db, schema, scans, weather, begin, end, output):
+def merge_month(db, schema, scans, weather, begin, end, output, *, verified_minute_sensors=None):
     window = f"datetime_utc >= {literal(begin)}::TIMESTAMPTZ AND datetime_utc < {literal(end)}::TIMESTAMPTZ"
     fields = ", ".join(schema.names)
+    rejected = {}
+    for pollutant, sensor_ids in (verified_minute_sensors or {}).items():
+        match = f"{pollutant}_aq_source='openaq_s3' AND {pollutant}_sensor_id IN {list(sensor_ids)}"
+        for field in (pollutant,f"{pollutant}_valid",f"{pollutant}_sensor_id",f"{pollutant}_aq_source",
+                      f"{pollutant}_source_key"):
+            old = "false" if field == f"{pollutant}_valid" else "NULL"
+            rejected[field] = f"CASE WHEN {match} THEN {old} ELSE {field} END AS {field}"
+        if pollutant == "pm25":
+            for field in ("pm25_fetched_at","pm25_archive_object_modified_at"):
+                rejected[field] = f"CASE WHEN {match} THEN NULL ELSE {field} END AS {field}"
+            rejected["qc_flag"] = f"CASE WHEN {match} THEN (qc_flag | 1)::SMALLINT ELSE qc_flag END AS qc_flag"
+    screened = ", ".join(rejected.get(field,field) for field in schema.names)
     query = " UNION ALL ".join(
-        f"SELECT {fields}, {int(frozen)} AS frozen, filename AS file FROM "
+        f"SELECT {fields if frozen else screened}, {int(frozen)} AS frozen, filename AS file FROM "
         f"read_parquet({data_paths(paths)}, hive_partitioning=false, union_by_name=true, filename=true) WHERE {window}"
         for paths, frozen in scans if paths)
     db.execute("CREATE OR REPLACE TEMP TABLE month_source AS " + query)
@@ -152,7 +164,7 @@ def merge_month(db, schema, scans, weather, begin, end, output):
     db.execute(f"COPY ({sql}) TO {literal(output.as_posix())} (FORMAT PARQUET, COMPRESSION ZSTD)")
 
 
-def materialize(db, stage, baseline, partitions, weather, *, parent=None):
+def materialize(db, stage, baseline, partitions, weather, *, parent=None, verified_minute_sensors=None):
     schema = baseline_schema(baseline)
     inputs = [(path / "hourly.parquet", timestamp(result["start"]), timestamp(result["end"]))
               for path, result in partitions if result["rows"]]
@@ -179,7 +191,8 @@ def materialize(db, stage, baseline, partitions, weather, *, parent=None):
             months.append((begin, end, course[0]))
             continue
         temp = intermediates / f"{begin:%Y-%m}.parquet"
-        merge_month(db, schema, [(course, True), (incoming, False)], supplements, begin.isoformat(), end.isoformat(), temp)
+        merge_month(db, schema, [(course, True), (incoming, False)], supplements, begin.isoformat(), end.isoformat(), temp,
+                    verified_minute_sensors=verified_minute_sensors)
         months.append((begin, end, temp))
     features = feature_sql()
     select = ", ".join(f"{features[name]} AS {name}" if name in features else name for name in schema.names)
@@ -484,7 +497,7 @@ def preserved_observations(db, snapshot):
     preserve = " OR ".join(f"(a.{p}_valid AND a.{p} IS DISTINCT FROM b.{p})" for p in POLLUTANTS)
     check = db.execute(f"""
         SELECT count_if({preserve}) FROM {source} a LEFT JOIN {TABLE} b USING(station_id,datetime_utc)
-        """).fetchone()[0]
+        """).fetchall()[0][0]
     if check:
         raise ValueError(f"Release changed {check} valid observations from {snapshot.name}")
     return check

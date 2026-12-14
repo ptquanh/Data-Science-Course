@@ -2,6 +2,7 @@
 from collections import Counter
 import csv
 import gzip
+from hashlib import sha256 as digest
 import json
 import shutil
 from uuid import uuid4
@@ -9,7 +10,7 @@ from uuid import uuid4
 import duckdb
 
 from .global_collection import checkpoint, verified_result
-from .global_release import (TABLE, install_views, literal, materialize, preserved_observations,
+from .global_release import (TABLE, TABLE_GLOB, install_views, literal, materialize, preserved_observations,
                              release_metrics, remove_temporary, selection_snapshot, sql_views, verify, write_provenance)
 from .http import utcnow
 from .openaq import timestamp
@@ -79,26 +80,43 @@ def checkpoint_audit(stage, partitions):
     return dict(archive_audit)
 
 
-def freeze_extended(root, raw, course, parent, destination):
+def freeze_extended(root, raw, course, parent, destination, *, inherit=None, test_report=None):
     destination = destination.resolve()
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with exclusive(destination.parent / "release.lock"), exclusive(root / "live.worker.lock", timeout=45):
+    with exclusive(destination.parent / "release.lock"), exclusive(root / "live.worker.lock", timeout=45), \
+            exclusive(root / "weather.worker.lock", timeout=45):
         if destination.exists() or destination.is_relative_to(parent.resolve()) or destination.is_relative_to(course.resolve()):
             raise ValueError("Choose a new independent Extended History snapshot directory")
         verify(parent)
+        if inherit is not None:
+            verify(inherit)
         course_state = check_release(course)
         stage = destination.parent / f".{destination.name}-{uuid4().hex}"
         stage.mkdir()
         try:
             status, published = selection_snapshot(root, stage)
+            if inherit is not None:
+                catalogue = [(entry["state"],entry["tasks"]) for entry in status if entry["phase"]=="CATALOG"]
+                previous = load(inherit / "manifest.json")
+                expected = [(entry["state"],entry["tasks"]) for entry in previous["queue_status"] if entry["phase"]=="CATALOG"]
+                if catalogue != expected or any(state != "pending" for state,_ in catalogue):
+                    raise ValueError("Unapproved CATALOG acquisition was detected")
             paths = [checkpoint(root, phase, identifier) for phase,identifier in sorted(published)]
             paths.extend(sorted(path.parent for path in (root / "partitions" / "LIVE").rglob("result.json")))
+            if inherit is not None:
+                paths.extend(sorted(path.parent for path in (root / "partitions" / "SUBHOUR").rglob("result.json")))
             partitions = [(path, verified_result(path)) for path in paths]
             if not partitions or any(result is None for _,result in partitions):
                 raise ValueError("Completed queue checkpoints could not be verified")
+            inputs = partitions
+            minute_sensors = None
+            if inherit is not None:
+                inputs, minute_sensors = prepare_final_inputs(root, stage, inherit, partitions)
             weather, inventory = [], []
             for marker in sorted((root / "weather-parts").glob("*.json")):
                 row = load(marker)
+                if row.get("sha256") and sha256(marker.parent / row["file"]) != row["sha256"]:
+                    raise ValueError(f"Weather checkpoint digest changed: {marker.name}")
                 weather.append((marker.parent / row["file"], timestamp(row["start"]), timestamp(row["end"])))
                 inventory.append(row)
             save(stage / "weather_inventory.json", inventory)
@@ -107,18 +125,21 @@ def freeze_extended(root, raw, course, parent, destination):
             for name in ("schema.json","catalog_summary.json","license_evidence.json","license_attribution.json"):
                 if (parent / name).exists():
                     shutil.copyfile(parent / name, stage / name)
-            for name in ("plan.json","early_archive_probe.json"):
+            for name in (("plan.json",) if inherit is not None else ("plan.json","early_archive_probe.json")):
                 if (root / name).exists():
                     shutil.copyfile(root / name, stage / name)
             if (root / "runs").exists():
                 shutil.copytree(root / "runs", stage / "runs")
             cutoff = utcnow().isoformat()
             write(stage / "views.sql", sql_views(cutoff).encode())
+            request_counts = write_provenance(stage, root, raw, partitions, include_discovery=False)
+            print(f"Materializing {len(inputs):,} acquisition checkpoints", flush=True)
             with duckdb.connect() as db:
                 db.execute("SET TimeZone='UTC'; SET memory_limit='2GB'; SET threads=4")
                 spill = (stage / ".duckdb-spill").as_posix()
                 db.execute(f"SET temp_directory={literal(spill)}")
-                materialize(db, stage, course, partitions, weather, parent=parent)
+                materialize(db, stage, course, inputs, weather, parent=inherit or parent,
+                            verified_minute_sensors=minute_sensors)
                 install_views(db, stage, cutoff)
                 metrics = release_metrics(db, course)
                 metrics["parent_observation_mismatches"] = preserved_observations(db, parent)
@@ -127,12 +148,37 @@ def freeze_extended(root, raw, course, parent, destination):
                 if metrics["unlicensed_hour_count"]:
                     raise ValueError("Valid observed hours must carry verified source licenses")
                 metrics["actual_coverage_by_year"] = coverage(db, stage, course)
+                if inherit is not None:
+                    from .final_history_checks import (verify_all_features, verify_api_observations,
+                                                       verify_minute_provenance, verify_provenance,
+                                                       verify_weather_provenance)
+
+                    print(f"Verifying every lag, rolling field and source across {metrics['row_count']:,} rows", flush=True)
+                    metrics["extended_m02_observation_mismatches"] = preserved_observations(db, inherit)
+                    metrics["full_feature_verification"] = verify_all_features(db)
+                    lineage = stage/"lineage_inventory"
+                    lineage.mkdir()
+                    inventories = [stage/"source_inventory.jsonl.gz"]
+                    for label,ancestor in (("global_expansion",parent),("course_v11",course),("extended_m02",inherit)):
+                        path = lineage/f"{label}.jsonl.gz"
+                        shutil.copyfile(ancestor/"source_inventory.jsonl.gz",path)
+                        inventories.append(path)
+                    metrics["full_observation_provenance"] = verify_provenance(db,inventories)
+                    metrics["api_receipt_validation"] = verify_api_observations(
+                        db,raw,stage/"api_receipt_inventory.jsonl.gz",stage/"verified_api_receipt_rows.jsonl.gz")
+                    profile = load(stage/"offhour_audit.json")
+                    metrics["minute_provenance_validation"] = verify_minute_provenance(
+                        db,stage/"minute_provenance.jsonl.gz",profile["approved"],profile["minimum_distinct_minutes"])
+                    metrics["weather_provenance_validation"] = verify_weather_provenance(db)
+                    metrics["inherited_minute_samples"] = export_inherited_minute_sources(db,stage,inherit,minute_sensors)
+                    permitted = load(parent / "manifest.json")["stations"]
+                    if metrics["stations"] != permitted:
+                        raise ValueError("Final release changed the approved station scope")
                 for name in ("country_coverage","forecast_availability","weather_collection_status"):
                     output_csv(db, f"SELECT * FROM {name} ORDER BY ALL", stage / f"{name}.csv")
             if (stage / ".duckdb-spill").exists():
                 remove_temporary(stage / ".duckdb-spill", stage)
             plan = load(root / "plan.json")
-            request_counts = write_provenance(stage, root, raw, partitions, include_discovery=False)
             audit = checkpoint_audit(stage, partitions)
             manifest = dict(metrics, generated_utc=cutoff, planned_start_utc=plan["start_utc"],
                             planned_archive_cutoff_utc=plan["cutoff_utc"], storage_version="global-sparse-1",
@@ -146,8 +192,23 @@ def freeze_extended(root, raw, course, parent, destination):
                             parent_checksums_sha256=sha256(parent / "SHA256SUMS"),
                             course_checksums_sha256=sha256(course / "SHA256SUMS"),
                             evaluation_splits_sha256=sha256(course / "splits.json"))
-            save(stage / "manifest.json", manifest)
             write(stage / "CHANGELOG.md", CHANGELOG.encode())
+            if inherit is not None:
+                from .final_history_checks import draw_curve
+                from .learning_curve import run
+
+                training_hashes = "".join(f"{sha256(path)}  {path.relative_to(stage).as_posix()}\n"
+                                          for path in sorted((stage/"table").rglob("*.parquet"))).encode()
+                manifest.update(scope="final course handoff for measured priority-station history",
+                                inherit=inherit.name, inherit_checksums_sha256=sha256(inherit/"SHA256SUMS"),
+                                training_partition_set_sha256=digest(training_hashes).hexdigest(),
+                                station_scope="465 observed stations; CATALOG acquisition deferred")
+                report = run(stage,course,stage/"learning_curve.json",snapshot_name=destination.name,
+                             training_digest=manifest["training_partition_set_sha256"])
+                draw_curve(report,stage/"learning_curve.png")
+                shutil.copyfile(test_report,stage/"test_report.txt")
+                write(stage / "CHANGELOG.md", (CHANGELOG + FINAL_CHANGELOG).encode())
+            save(stage / "manifest.json", manifest)
             files = sorted(p for p in stage.rglob("*") if p.is_file())
             write(stage / "SHA256SUMS", "".join(f"{sha256(p)}  {p.relative_to(stage).as_posix()}\n" for p in files).encode())
             manifest["verification"] = verify(stage)
@@ -161,6 +222,56 @@ def freeze_extended(root, raw, course, parent, destination):
             if stage.exists():
                 remove_temporary(stage, destination.parent)
     return manifest
+
+
+def prepare_final_inputs(root,stage,inherit,partitions):
+    inherited = set()
+    off_hour_by_location = Counter()
+    with gzip.open(inherit/"queue.jsonl.gz","rt",encoding="utf-8") as stream:
+        for line in stream:
+            row = json.loads(line)
+            if row["state"] in {"done","no_data"}:
+                inherited.add((row["phase"],str(row["id"])))
+            stats = json.loads(row["summary"]) if row.get("summary") else {}
+            count = stats.get("audit", {}).get("off_utc_hour", 0)
+            if count:
+                off_hour_by_location[str(row["location_id"])] += count
+    for name in ("offhour_raw_samples.json","offhour_api_samples.jsonl.gz","offhour_api_requests.jsonl.gz"):
+        shutil.copyfile(root/name,stage/name)
+    source_exclusions = root/"offhour_source_exclusions.json"
+    if source_exclusions.is_file():
+        shutil.copyfile(source_exclusions,stage/source_exclusions.name)
+    profile = load(root/"offhour_audit.json")
+    profile["inherited_checkpoint_off_hour_counts"] = dict(total=sum(off_hour_by_location.values()),
+                                                            by_location=dict(off_hour_by_location))
+    save(stage/"offhour_audit.json",profile)
+    minute_sensors = {}
+    for site in profile.get("documented_subhour_sensors",profile["approved"]).values():
+        for sensor,pollutant in site.items():
+            minute_sensors.setdefault(pollutant,[]).append(int(sensor))
+    selected = [(path,result) for path,result in partitions if (path.parent.name,path.name) not in inherited]
+    with gzip.open(stage/"minute_provenance.jsonl.gz","wt",encoding="utf-8") as out:
+        for path,result in selected:
+            if path.parent.name == "SUBHOUR":
+                source = path/"minute_provenance.json"
+                if sha256(source) != result["minute_provenance_sha256"]:
+                    raise ValueError(f"Minute provenance checkpoint digest changed: {path.name}")
+                for row in load(source):
+                    out.write(json.dumps(row,ensure_ascii=False)+"\n")
+    return selected,minute_sensors
+
+
+def export_inherited_minute_sources(db,stage,inherit,minute_sensors):
+    table = f"read_parquet({literal((inherit/TABLE_GLOB).resolve().as_posix())},hive_partitioning=false)"
+    checks = [f"""SELECT station_id,location_id,datetime_utc,'{p}' AS pollutant,{p}_sensor_id AS sensor_id,
+                    {p}_source_key AS source_key FROM {table}
+                 WHERE {p}_valid AND {p}_aq_source='openaq_s3' AND {p}_sensor_id IN {list(ids)}"""
+              for p,ids in sorted(minute_sensors.items())]
+    if not checks:
+        raise ValueError("Final course handoff is missing the minute-source validation")
+    query = " UNION ALL ".join(checks)
+    output_csv(db,query + " ORDER BY station_id,datetime_utc,pollutant",stage/"inherited_minute_samples.csv")
+    return db.execute(f"SELECT count(*) FROM ({query})").fetchone()[0]
 
 
 CHANGELOG = """# GlobalAirBench Extended History
@@ -182,4 +293,27 @@ learning-curve command with this release for training history and the
 original Course Release v1.1 for validation and test. Prediction pairs stay
 within their original half-open split. Training ranges end before 2026 and
 are independent of test outcomes.
+"""
+
+FINAL_CHANGELOG = """
+## Final course handoff
+
+This snapshot preserves every valid pollutant value from Extended History
+Milestone 02, Global Expansion and Course Release v1.1. The queue and
+station-year coverage report show completed ranges and remaining work.
+The CATALOG phase remains pending.
+
+Five source locations have validated minute streams. New recovered hours
+are same-sensor UTC interval means with at least 45 distinct valid minutes.
+The raw examples, API comparisons and minute-object provenance are bundled.
+For the Almería PM sensors, the source audit identifies 12 flagged minutes
+that are null in OpenAQ v3 and carry a repeated placeholder in S3. The
+pipeline excludes those minutes before computing completeness and means.
+The inherited-source audit lists prior accepted exact-hour samples from
+these minute streams, with their frozen values preserved.
+
+All lag and rolling fields were independently recomputed at every retained
+station-hour. The learning curve holds the Course v1.1 evaluation pairs
+fixed and reports station macro MAE, horizon RMSE and paired persistence
+skill with UTC time-block confidence intervals.
 """

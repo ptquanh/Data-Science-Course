@@ -218,6 +218,7 @@ def main():
     archive.add_argument("phase", choices=PHASES)
     archive.add_argument("--tasks", type=int, required=True)
     archive.add_argument("--workers", type=int, default=32)
+    archive.add_argument("--s3-rate", type=int)
     archive.add_argument("--retry", action="store_true")
     archive.add_argument("--year", type=int, help="Limit work to tasks intersecting this year")
     early = actions.add_parser("probe-early")
@@ -227,6 +228,13 @@ def main():
     weather.add_argument("--source", choices=["native","open-meteo"], default="native")
     weather.add_argument("--tasks", type=int, required=True)
     weather.add_argument("--cache", type=Path, default=Path("data/global-full/weather"))
+    gaps = actions.add_parser("weather-gaps")
+    gaps.add_argument("snapshot", type=Path)
+    gaps.add_argument("--tasks", type=int, default=85)
+    gaps.add_argument("--workers", type=int, default=5)
+    gaps.add_argument("--cache", type=Path, default=Path("data/global-full/weather"))
+    offhour = actions.add_parser("offhour")
+    offhour.add_argument("api_samples", type=Path)
     live = actions.add_parser("live")
     live.add_argument("--eligible-observed", action="store_true")
     live.add_argument("--limit", type=int, default=4)
@@ -234,6 +242,9 @@ def main():
     live.add_argument("--refresh", action="store_true")
     freeze = actions.add_parser("freeze")
     freeze.add_argument("destination", type=Path)
+    freeze.add_argument("--inherit", type=Path, help="Preserve every valid pollutant from the previous Extended History milestone")
+    freeze.add_argument("--test-report", type=Path)
+    freeze.add_argument("--zip", type=Path)
     curve = actions.add_parser("learning-curve")
     curve.add_argument("snapshot", type=Path)
     curve.add_argument("output", type=Path)
@@ -246,13 +257,25 @@ def main():
         if args.year is not None and not START.year <= args.year <= utcnow().year:
             parser.error("Choose a year within the Extended History target period")
         result = collection(args.root, args.raw, args.course, phase=args.phase, limit=args.tasks,
-                            workers=args.workers, retry=args.retry, year=args.year)
+                            workers=args.workers, retry=args.retry, year=args.year,s3_rate=args.s3_rate)
     elif args.command == "weather":
         from .global_weather import backfill_weather
 
         result = backfill_weather(args.root, args.raw, args.course, source=args.source, phase=args.phase,
                                   limit=args.tasks, include_benchmark=args.phase == "H20",
                                   native_calendar_year=True, cache_root=args.cache)
+    elif args.command == "weather-gaps":
+        from .history_weather import fill_weather
+
+        result = fill_weather(args.root,args.snapshot,args.course,args.cache,limit=args.tasks,
+                              workers=args.workers,include_acquired=True)
+    elif args.command == "offhour":
+        from .offhour import build_aggregates, profiles
+
+        audit = profiles(args.root,args.raw,args.api_samples)
+        shards = build_aggregates(args.root,args.raw,args.course,audit)
+        result = dict(validated_sensors=sum(map(len,audit["approved"].values())),
+                      hourly_shards=len(shards),station_hours=sum(s["rows"] for s in shards))
     elif args.command == "live":
         ids = (3276359, 1100, 5522, 4937213)
         if args.eligible_observed:
@@ -267,7 +290,14 @@ def main():
     elif args.command == "freeze":
         from .extended_release import freeze_extended
 
-        result = freeze_extended(args.root, args.raw, args.course, args.parent, args.destination)
+        if bool(args.inherit) != bool(args.test_report):
+            parser.error("The final handoff requires both --inherit and --test-report")
+        result = freeze_extended(args.root, args.raw, args.course, args.parent, args.destination,
+                                 inherit=args.inherit,test_report=args.test_report)
+        if args.zip:
+            from .final_history_checks import final_zip
+
+            result["bundle"] = final_zip(args.destination,args.zip)
     elif args.command == "learning-curve":
         from .learning_curve import run
 

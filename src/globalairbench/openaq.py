@@ -17,7 +17,7 @@ from .storage import identity, load, save, write
 BUCKET = "https://openaq-data-archive.s3.amazonaws.com/"
 API = "https://api.openaq.org/v3/"
 PREFIX = "records/csv.gz/locationid={location}/year={year}/"
-REQUIRED = {"location_id", "location", "datetime", "lat", "lon", "parameter", "value"}
+REQUIRED = {"location_id", "location", "datetime", "lat", "lon", "value"}
 
 
 class ArchiveLocationMismatch(NonRetryableResponse):
@@ -40,21 +40,22 @@ def rows_from_gzip(payload, location, *, audit=False):
     fields = set(reader.fieldnames or [])
     sensor = next((item for item in ("sensor_id", "sensors_id") if item in fields), None)
     unit = next((item for item in ("unit", "units") if item in fields), None)
-    if not REQUIRED <= fields or not sensor or not unit:
+    parameter = next((item for item in ("parameter", "measurand") if item in fields), None)
+    if not REQUIRED <= fields or not sensor or not unit or not parameter:
         raise ValueError("Unexpected OpenAQ CSV fields")
     for row in reader:
-        if None in row or any(row[key] is None for key in REQUIRED | {sensor, unit}):
+        if None in row or any(row[key] is None for key in REQUIRED | {sensor, unit, parameter}):
             raise ValueError("Incomplete OpenAQ CSV row")
         if row["location_id"] != str(location):
             raise ArchiveLocationMismatch("S3 object contains a mismatched location")
-        if row["parameter"] in POLLUTANTS:
+        if row[parameter] in POLLUTANTS:
             try:
                 measured = timestamp(row["datetime"])
             except ValueError:
                 if not audit:
                     raise
                 measured = row["datetime"]
-            yield dict(datetime_utc=measured, native_timestamp=row["datetime"], pollutant=row["parameter"],
+            yield dict(datetime_utc=measured, native_timestamp=row["datetime"], pollutant=row[parameter],
                        sensor_id=int(row[sensor]), value=row["value"], unit=row[unit],
                        latitude=row["lat"], longitude=row["lon"], source_location=row["location"])
 
