@@ -26,7 +26,7 @@ def test_public_sources_join_and_resume():
     stations = []
     unverified = {}
     for location in [3276359, 5522, 1100]:
-        station = http.get("explorer", EXPLORER + str(location), validate=lambda r: parse_explorer(r.text, location))
+        station = http.get("explorer", EXPLORER + str(location), validate=lambda r: parse_explorer(r.content, location))
         stations.append(station)
         objects = list_objects(http, root / "s3", location, today.year, start.date(), today)
         assert objects, f"OpenAQ S3 recent objects missing for {location}"
@@ -63,7 +63,7 @@ def test_public_sources_join_and_resume():
 def test_openaq_live_gate():
     root = Path(os.environ.get("GLOBALAIRBENCH_INTEGRATION_ROOT", "data/integration"))
     http = Http(Path(os.environ["GLOBALAIRBENCH_REQUEST_LOG_ROOT"]) if "GLOBALAIRBENCH_REQUEST_LOG_ROOT" in os.environ else root/"logs")
-    station = http.get("explorer", EXPLORER + "3276359", validate=lambda r: parse_explorer(r.text, 3276359))
+    station = http.get("explorer", EXPLORER + "3276359", validate=lambda r: parse_explorer(r.content, 3276359))
     if not openaq_key():
         with pytest.raises(HttpError) as error:
             http.get("openaq", API + "locations/3276359")

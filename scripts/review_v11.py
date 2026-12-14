@@ -72,6 +72,7 @@ def write_reports(snapshot, out):
     features=require(out,"feature_verification")
     rolling=require(out,"rolling_verification")
     eligibility=require(out,"station_eligibility")
+    text_fixes=load(snapshot/"station_text_corrections.json") or {}
     eligible=eligibility["eligible_stations_by_configuration_horizon"]
     fresh=pd.read_csv(snapshot/"freshness.csv").fillna("")
     deltas=pd.read_csv(out/"pm25_edition_deltas.csv")
@@ -129,7 +130,9 @@ def write_reports(snapshot, out):
         f"| Trạm | {len(layout.loc[layout.decision.eq('included')])} | {m['station_count']} |","",
         f"Đã thêm {num(compare['added_grid_rows'])} dòng trạm–giờ và các cột "
         + ", ".join(f"`{name}`" for name in compare["schema_added"])+". "
-        "Sensor đã xác minh giữ nguyên. Giờ cũ từng có trong v1 vẫn hiện diện trong v1.1.","",
+        "Sensor đã xác minh giữ nguyên. Giờ cũ từng có trong v1 vẫn hiện diện trong v1.1.",
+        f"Đã sửa mã hóa tên hoặc địa danh của {len(text_fixes.get('changed_station_fields',{}))} trạm "
+        "theo metadata OpenAQ v3 đã xác thực. Các cột Parquet khác của các trạm đó đã đối chiếu giống hệt trước và sau.","",
         "| Chất | Bổ sung vào giờ có sẵn | Giá trị ở giờ mới | Mất giá trị cũ | Sửa giá trị cũ | Giá trị lấy từ API | Trạm có API |",
         "|---|---:|---:|---:|---:|---:|---:|",
         *(f"| {x['pollutant']} | {num(x['filled_existing_hours'])} | {num(x['valid_in_new_hours'])} | "
@@ -236,7 +239,7 @@ def write_zip(snapshot,out,zip_path):
     assert remote==[head,ref]
     names=("manifest.json","schema.json","SHA256SUMS","stations.json","station_selection.csv",
             "coverage_station_month.csv","sample.csv","splits.json","freshness.csv","live_status.json",
-           "station_eligibility.json","station_eligibility_by_horizon.csv")
+            "station_eligibility.json","station_eligibility_by_horizon.csv","station_text_corrections.json")
     evidence=("invalid_records_by_station_sensor_month.csv","invalid_records_summary.csv","pm25_native_offsets.csv",
               "pm25_cadence.csv","s3_parquet_samples.csv","s3_audit.json","s3_api_overlap_by_station.csv","s3_api_conflicts.csv",
               "reconciliation.json","edition_comparison.json","edition_deltas_by_pollutant.csv","pm25_edition_deltas.csv",

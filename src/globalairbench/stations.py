@@ -50,6 +50,8 @@ def subobject(body, field):
 
 
 def parse_explorer(body, location):
+    if isinstance(body, bytes):
+        body = body.decode('utf-8')
     match = re.search(r'\{id:' + str(location) + ',name:', body)
     if not match:
         raise ValueError("Explorer did not expose location metadata")
@@ -133,7 +135,7 @@ def discover(http, root, *, per_region, start, end):
             station = load(path)
             if station is None:
                 def parse(response):
-                    return parse_explorer(response.text, location)
+                    return parse_explorer(response.content, location)
                 station = http.get("explorer", EXPLORER + str(location), validate=parse)
                 save(path, station)
             return dict(station, discovery_region=region, screening=screen(station, start, end))

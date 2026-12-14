@@ -34,6 +34,7 @@ def editions(old,new,out):
         columns.extend([f"o.{p} AS old_{p}",f"n.{p} AS new_{p}",
                         f"n.{p}_aq_source AS new_{p}_source"])
     with duckdb.connect() as con:
+        con.register("source_conflicts",pd.read_csv(out/"s3_api_conflicts.csv"))
         con.execute("SET TimeZone='UTC'")
         for root, name in [(old,"old_release"),(new,"new_release")]:
             pattern=(root/"table/year=*/*.parquet").resolve().as_posix().replace("'","''")
@@ -60,8 +61,6 @@ def editions(old,new,out):
         no_receipt=con.execute("""SELECT count(*) FROM new_release
             WHERE pm25 IS NOT NULL AND (pm25_fetched_at IS NULL OR pm25_fetched_at < datetime_utc)""").fetchone()[0]
         no_old_rows=con.execute("SELECT count(*) FROM delta WHERE NOT new_row").fetchone()[0]
-        conflicts=pd.read_csv(out/"s3_api_conflicts.csv")
-        con.register("source_conflicts",conflicts)
         # Reconciliation covers the same collection period and frozen IDs.
         winner_errors=0
         for p in POLLUTANTS:

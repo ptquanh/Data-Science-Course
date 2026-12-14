@@ -69,7 +69,7 @@ def collection(args, config, raw, interim, start, end):
                 station = load(checkpoint)
                 if station is None:
                     station = http.get("explorer", EXPLORER + identifier,
-                                       validate=lambda response: parse_explorer(response.text, location))
+                                       validate=lambda response: parse_explorer(response.content, location))
                     save(checkpoint, station)
                 station["city"] = city or station["city"]
                 station["screening"] = screen(station, start.date(), end.date())

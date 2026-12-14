@@ -2,7 +2,7 @@
 
 GlobalAirBench là bộ dữ liệu theo giờ UTC cấp trạm cho đồ án Khoa học Dữ liệu. Bảng `global_air_quality_hourly` ghép quan trắc OpenAQ với khí tượng mô hình Open-Meteo. Khóa là `station_id, datetime_utc`. PM2.5 thiếu được giữ null.
 
-Course Release là snapshot cố định dùng cho EDA và thí nghiệm. Rolling Dataset có cùng schema và bản cập nhật riêng cho các trạm demo. Xem [kết quả bàn giao](reports/FINAL_STATUS.md), [chất lượng dữ liệu](reports/DATA_QUALITY_REPORT.md) và [ràng buộc nguồn](docs/KNOWN_LIMITATIONS.md).
+Course Release là snapshot cố định dùng cho EDA và thí nghiệm. Rolling Dataset có cùng schema và bản cập nhật riêng cho các trạm demo. Xem [bàn giao v1.1](reports/COURSE_V11_FINAL_STATUS.md) và [bàn giao v1](reports/FINAL_STATUS.md), [chất lượng dữ liệu](reports/DATA_QUALITY_REPORT.md) và [ràng buộc nguồn](docs/KNOWN_LIMITATIONS.md).
 
 ## Chạy từ thư mục repo
 
@@ -10,12 +10,12 @@ Course Release là snapshot cố định dùng cho EDA và thí nghiệm. Rollin
 python -m pip install -e ".[forecast,test]"
 globalairbench collect --count 70 --per-region 22
 globalairbench build releases/course-v1
-globalairbench verify releases/course-v1
-globalairbench update releases/course-v1
+globalairbench verify releases/course-v1.1
+globalairbench update releases/course-v1.1 --all-stations
 python -m pytest -q
 ```
 
-Collector đọc `OPENAQ_API_KEY` từ biến môi trường. Đặt key ở môi trường của shell hoặc scheduler. `update` vẫn cập nhật các nguồn công khai khả dụng khi thiếu key và ghi trạng thái OpenAQ v3 là unavailable. [Quy trình cập nhật](docs/LIVE_UPDATE.md)
+Collector đọc `OPENAQ_API_KEY` từ môi trường tiến trình hoặc file `.env` tại thư mục chạy. `update` vẫn cập nhật các nguồn công khai khả dụng khi thiếu key và ghi trạng thái OpenAQ v3 là unavailable. [Quy trình cập nhật](docs/LIVE_UPDATE.md)
 
 ## Đọc snapshot
 
