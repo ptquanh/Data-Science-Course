@@ -1,9 +1,11 @@
 """Validate the existing LightGBM model and rank live station windows."""
 import argparse
+from collections import Counter
 from datetime import timedelta
 from itertools import chain
 from math import isclose
 from pathlib import Path
+from statistics import pvariance
 from zoneinfo import ZoneInfo
 
 from globalairbench.forecast import forecast
@@ -78,6 +80,9 @@ def main():
             assert result["mode"]=="operational" and len(result["predictions"])==24
             assert timestamp(result["newest_pm25_received_utc"]) <= issued
             assert all(timestamp(p["target_utc"])>issued for p in result["predictions"])
+            distribution=Counter(p["pm25"] for p in result["predictions"])
+            result["smoke_distribution"]=dict(unique_values=len(distribution),largest_tie=max(distribution.values()),
+                                              variance=pvariance(p["pm25"] for p in result["predictions"]))
             slots[name]=[verify_windows(result,s["timezone"],duration) for duration in (1,2)]
         else:
             assert result["status"] in {"STALE","UNAVAILABLE"} and result.get("reason")

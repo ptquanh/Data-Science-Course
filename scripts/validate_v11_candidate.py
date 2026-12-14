@@ -1,5 +1,7 @@
 """Build and compare the v1.1 candidate before publishing it."""
 import argparse
+import os
+import shutil
 from collections import Counter
 from pathlib import Path
 
@@ -7,9 +9,9 @@ import duckdb
 import pandas as pd
 
 from globalairbench.openaq import timestamp
-from globalairbench.release import VIEW, check_release, release_data, view
+from globalairbench.release import VIEW, check_release, release_data, sha256, view
 from globalairbench.stations import POLLUTANTS
-from globalairbench.storage import load, save
+from globalairbench.storage import load, save, write
 
 
 def editions(old,new,out):
@@ -117,14 +119,70 @@ def verify_features(candidate,out):
     print(entry,flush=True)
 
 
+def seal(old,candidate,out,release):
+    check_release(old)
+    verified=check_release(candidate)
+    comparison=load(out/"edition_comparison.json")
+    quality=load(out/"s3_audit.json")
+    feature=load(out/"feature_verification.json")
+    obs=load(out/"reconciliation.json")
+    api=load(out/"integration"/"OPENAQ_INTEGRATION.json")
+    weather=load(out/"integration"/"PUBLIC_INTEGRATION.json")
+    operational=load(out/"operational_forecast.json")["stations"]
+    recommendation=load(out/"recommendation_smoke.json")
+    states=load(candidate/"live_status.json")
+    assert len(states)==66 and all(item["http_status"]==200 for item in states.values())
+    assert comparison["after"]==verified and feature["rows"]==verified["rows"] and feature["status"]=="PASS"
+    assert quality["source_parquet_samples"]==quality["source_parquet_sample_matches"]
+    assert obs["pm25_rows"]>0 and comparison["conflict_winner_errors"]==0
+    assert api["status"]==weather["status"]=="pass" and load(out/"idempotency.json")["status"]=="PASS"
+    live_ok=[sid for sid,result in operational.items() if result["status"]=="OK"]
+    assert "openaq-3276359-cmt8" in live_ok and len(live_ok)>1
+    assert all(len(operational[sid]["predictions"])==24 and len(recommendation[sid])==2 for sid in live_ok)
+    assert all(timestamp(p["target_utc"])>timestamp(operational[sid]["issued_at_utc"])
+               for sid in live_ok for p in operational[sid]["predictions"])
+    unit=(out/"unit-test.txt").read_text(encoding="utf-8-sig")
+    live=(out/"integration-test.txt").read_text(encoding="utf-8-sig")
+    assert "passed" in unit and "failed" not in unit and "2 passed" in live and "failed" not in live
+    cwd=Path.cwd().resolve()
+    source,dest=candidate.resolve(),release.resolve()
+    if (cwd not in source.parents or dest.parent!=cwd/"releases" or dest.exists()
+            or source==old.resolve() or dest==old.resolve()):
+        raise ValueError("Require a provisional dataset and a new release path inside this project")
+    eligibility = load(out/"station_eligibility.json")
+    assert eligibility["counts"]["dataset_station"] == 66
+    assert eligibility["counts"]["live_forecast_smoke_passed"] == len(live_ok)
+    names = ("station_eligibility.json", "station_eligibility_by_horizon.csv")
+    manifest = load(candidate/"manifest.json")
+    entries = [item for item in manifest["artifacts"] if item["path"] not in names]
+    for name in names:
+        target = candidate/name
+        shutil.copyfile(out/name,target)
+        entries.append(dict(path=name,bytes=target.stat().st_size,sha256=sha256(target)))
+    entries.sort(key=lambda item:item["path"])
+    manifest["artifacts"] = entries
+    manifest["station_eligibility"] = eligibility["counts"]
+    save(candidate/"manifest.json",manifest)
+    checks = entries + [dict(path="manifest.json",sha256=sha256(candidate/"manifest.json"))]
+    write(candidate/"SHA256SUMS","".join(f"{item['sha256']}  {item['path']}\n" for item in checks).encode())
+    assert check_release(candidate)==verified
+    os.rename(source,dest)
+    assert check_release(dest)==verified
+    print(f"Sealed {dest.name}: {verified}",flush=True)
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("old",type=Path)
     parser.add_argument("candidate",type=Path)
     parser.add_argument("validation",type=Path)
     parser.add_argument("--raw",type=Path,default=Path("data/raw"))
+    parser.add_argument("--publish",type=Path)
     args=parser.parse_args()
     root=args.validation
+    if args.publish:
+        seal(args.old,args.candidate,root,args.publish)
+        return
     source=load(args.old/"manifest.json")
     demos=load(root/"collection-demo.json")
     remaining=load(root/"collection-remaining.json")

@@ -16,7 +16,7 @@ from globalairbench.openaq import (
     cached_object, fetch_object, hourly_row, list_objects, paginate, rows_from_gzip, timestamp,
 )
 from globalairbench.processing import conversion, freshness, last_complete, station_hour
-from globalairbench.recommendation import recommend
+from globalairbench.recommendation import offline_scores, recommend
 from globalairbench.release import check_release, release_data
 from globalairbench.storage import load, save, write
 from globalairbench.weather import FIELDS, missing_days, parse_weather, weight
@@ -247,3 +247,24 @@ def test_no_fixed_watermark_ceiling_and_frozen_sensor():
                                      [observation(0, 2),observation(1, 3),observation(1, 17, sensor=6)], [])
     assert sensors == {"pm25": 6}
     assert pd.isna(frame.pm25.iloc[0]) and frame.pm25.iloc[1] == 17
+
+def test_fractional_local_offsets_are_not_rounded_into_utc_hours():
+    for zone, offset in (("Asia/Kolkata", "+05:30"), ("Asia/Kathmandu", "+05:45")):
+        station=dict(STATION, timezone=zone, selected_sensors={"pm25": 5})
+        notice=observation(0,8,datetime_utc=f"2024-11-03T10:00:00{offset}")
+        frame, counts, _=station_hour(station,START,START+HOUR,[notice],[])
+        assert counts["off_utc_hour"] == 1
+        assert not frame.pm25_valid.any()
+
+def test_recommendation_baselines_can_select_outside_top_k():
+    issued = START
+    hours = [issued + h*HOUR for h in range(1,4)]
+    result = dict(status="OK", issued_at_utc=issued.isoformat(), station_id="test",
+                  observation_age_hours=1, model_version="test",
+                  predictions=[dict(target_utc=hour.isoformat(),pm25=predicted)
+                               for hour,predicted in zip(hours,(50,30,10))])
+    window = dict(timezone="UTC",start=issued,end=hours[-1])
+    assert recommend(result,top_k=1,**window)[0]["end"]==hours[-1].isoformat()
+    scores = offline_scores(result,dict(zip(hours,(11,22,33))),
+                            dict(zip(hours,(30,10,20))),seed=1,**window)
+    assert scores == {"recommendation":33,"earliest":11,"random":33,"historical_pattern":22}

@@ -7,10 +7,10 @@ from zoneinfo import ZoneInfo
 from .openaq import timestamp
 
 
-def recommend(forecast, *, timezone, start, end, duration_hours=1, top_k=3,
-              pm25_weight=1.0, max_wind_speed=None, max_precipitation=None, weather=None):
-    if duration_hours < 1 or top_k < 1 or not isfinite(pm25_weight) or pm25_weight <= 0:
-        raise ValueError("Invalid duration, rank count or PM2.5 weight")
+def candidate_windows(forecast, *, timezone, start, end, duration_hours=1,
+                      pm25_weight=1.0, max_wind_speed=None, max_precipitation=None, weather=None):
+    if duration_hours < 1 or not isfinite(pm25_weight) or pm25_weight <= 0:
+        raise ValueError("Invalid duration or PM2.5 weight")
     if start.tzinfo is None or end.tzinfo is None or end <= start:
         raise ValueError("Require an ordered time window with offsets")
     zone = ZoneInfo(timezone)
@@ -40,12 +40,19 @@ def recommend(forecast, *, timezone, start, end, duration_hours=1, top_k=3,
                            observation_age_hours=forecast["observation_age_hours"],
                            forecast_version=forecast["model_version"], issued_at_utc=forecast["issued_at_utc"],
                            limitation="The observation site represents its monitored area."))
-    return sorted(result, key=lambda slot: (-slot["score"], timestamp(slot["start"])))[:top_k]
+    return sorted(result, key=lambda slot: (-slot["score"], timestamp(slot["start"])))
 
 
-def offline_scores(slots, observed, historical_pattern, *, seed=2024):
+def recommend(forecast, *, top_k=3, **window):
+    if top_k < 1:
+        raise ValueError("Invalid rank count")
+    return candidate_windows(forecast, **window)[:top_k]
+
+
+def offline_scores(forecast, observed, historical_pattern, *, seed=2024, **window):
+    """Evaluate all feasible windows that have complete outcome labels."""
     eligible = []
-    for slot in slots:
+    for slot in candidate_windows(forecast, **window):
         start, end = timestamp(slot["start"]), timestamp(slot["end"])
         duration = int((end - start).total_seconds() // 3600)
         hours = [start + timedelta(hours=lead) for lead in range(1, duration + 1)]
