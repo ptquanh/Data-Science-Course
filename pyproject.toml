@@ -17,6 +17,7 @@ global-map = ["matplotlib>=3.9", "shapely>=2"]
 [project.scripts]
 globalairbench = "globalairbench.cli:main"
 globalairbench-global = "globalairbench.global_cli:main"
+globalairbench-history = "globalairbench.extended_history:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

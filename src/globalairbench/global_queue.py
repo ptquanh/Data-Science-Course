@@ -28,7 +28,7 @@ METEOROLOGICAL_PARAMETERS = {"temperature", "relativehumidity", "humidity", "rh"
 HOUR = timedelta(hours=1)
 
 
-def normalize(row, licenses, cutoff):
+def normalize(row, licenses, cutoff, *, first_year=2024):
     location = row["id"]
     country = (row.get("country") or {}).get("code")
     coord = row.get("coordinates") or {}
@@ -66,7 +66,7 @@ def normalize(row, licenses, cutoff):
     has_target = any(s["pollutant"] in POLLUTANTS for s in sensor_meta)
     continent = COUNTRIES.get(country) or EXTRA_REGIONS.get(country)
     provider = row.get("provider") or {}
-    usable_license = any(x["verified_reuse"] and (not x["end"] or x["end"] >= "2024-01-01") for x in rights)
+    usable_license = any(x["verified_reuse"] and (not x["end"] or x["end"] >= f"{first_year}-01-01") for x in rights)
     if row.get("isMobile") is not False:
         reason = "mobile_or_unverified_deployment"
     elif not coords_ok or not timezone_ok or not country or not continent:
@@ -79,7 +79,7 @@ def normalize(row, licenses, cutoff):
         reason = "no_convertible_sensor_unit"
     elif not usable_license:
         reason = "redistribution_unverified"
-    elif latest_hour and latest_hour.year < 2024:
+    elif latest_hour and latest_hour.year < first_year:
         reason = "outside_target_period"
     else:
         reason = "eligible_metadata"

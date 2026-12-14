@@ -58,11 +58,15 @@ def at_deployment(row, station, radius_km=1):
 
 
 def licenses_at(station, hour):
-    day = (hour - HOUR).astimezone(ZoneInfo(station["timezone"])).date().isoformat()
+    zone = ZoneInfo(station["timezone"])
+    first_day = (hour - HOUR).astimezone(zone).date().isoformat()
+    last_day = (hour - timedelta(microseconds=1)).astimezone(zone).date().isoformat()
     active = [entry for entry in station["licenses"]
-              if (not entry["start"] or entry["start"] <= day) and
-                 (not entry["end"] or day <= entry["end"])]
-    if not active or any(not entry.get("verified_reuse", entry["name"] in REUSE) for entry in active):
+              if (not entry["start"] or entry["start"] <= last_day) and
+                 (not entry["end"] or first_day <= entry["end"])]
+    if not active or any(not entry.get("verified_reuse", entry["name"] in REUSE)
+                         or entry["start"] and entry["start"] > first_day
+                         or entry["end"] and entry["end"] < last_day for entry in active):
         return None
     return " | ".join(sorted({entry["name"] for entry in active}))
 

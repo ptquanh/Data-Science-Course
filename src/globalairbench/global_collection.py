@@ -19,7 +19,7 @@ from .global_queue import queue_connect
 from .forecast import forecast
 from .http import Http, utcnow
 from .live import collect_live, live_rows, openaq_key
-from .openaq import cached_object, fetch_object, list_objects, rows_from_gzip, timestamp
+from .openaq import ArchiveLocationMismatch, cached_object, fetch_object, list_objects, rows_from_gzip, timestamp
 from .processing import prepare_measurements, select_observations, station_hour
 from .release import sha256
 from .stations import POLLUTANTS
@@ -49,7 +49,14 @@ def get_archive(http, raw, station, start, end, minimum):
         result = cached_object(raw, location, obj)
         if result is None:
             reserve_disk(raw.parent, minimum + obj["size"] * 3)
-            stats["downloaded"] += fetch_object(http, raw, location, obj)
+            try:
+                stats["downloaded"] += fetch_object(http, raw, location, obj)
+            except ArchiveLocationMismatch:
+                if not station.get("historical_period_selection"):
+                    raise
+                stats["archive_rejected_objects"] += 1
+                inventory.append(dict(obj, rejected="location_id_mismatch", checked_at=utcnow().isoformat()))
+                continue
             result = cached_object(raw, location, obj)
         if result is None:
             raise ValueError("Archive object could not be verified after acquisition")
@@ -83,8 +90,31 @@ def confirmed_sensors(root, station, start, end, rows):
     return station
 
 
+def period_sensors(station, start, end, rows):
+    normalized, _, _ = prepare_measurements(rows, station, start, end)
+    coverage = {}
+    for row in normalized:
+        key = (row["pollutant"], row["sensor_id"])
+        coverage.setdefault(key, set()).add(row["datetime_utc"])
+    selected = {}
+    preferred = station.get("selected_sensors") or {}
+    for pollutant in POLLUTANTS:
+        candidates = [(sensor, len(hours)) for (name, sensor), hours in coverage.items() if name == pollutant]
+        if candidates:
+            selected[pollutant] = min(candidates, key=lambda item: (
+                item[0] != preferred.get(pollutant), -item[1], item[0]))[0]
+    return dict(station, selected_sensors=selected)
+
+
 def save_task(root, directory, station, start, end, rows, schema, stats, inventory):
-    station = confirmed_sensors(root, station, start, end, rows)
+    if station.get("historical_period_selection"):
+        known = {(int(key), value) for key,value in station["sensors"].items()}
+        usable = [row for row in rows if (row["sensor_id"], row["pollutant"]) in known]
+        stats = dict(stats, unrecognized_sensor_records=len(rows) - len(usable))
+        station = period_sensors(station, start, end, usable)
+        rows = usable
+    else:
+        station = confirmed_sensors(root, station, start, end, rows)
     frame, audit, selection = station_hour(station, start, end, rows, [])
     frame = frame.loc[frame[VALID].any(axis=1)]
     inventory_payload = b"".join(canonical(obj) + b"\n" for obj in inventory)
@@ -178,10 +208,13 @@ def collection(root, raw, baseline, *, phase, limit, workers, wave="all", retry=
         with ThreadPoolExecutor(max_workers=workers) as pool:
             while len(seen) < limit:
                 where, params = selection_where(phase, wave, retry, underserved)
+                time_order = ("t.start_utc DESC," if wave == "uncovered" else
+                              "t.start_utc," if phase in {"H20", "H24", "CATALOG"} else "")
+                retry_order = "t.state='pending'," if retry else ""
                 tasks = db.execute(f"""
                     SELECT t.*,s.payload,s.country,x.payload AS selection FROM tasks t JOIN stations s ON t.location_id=s.id
                     LEFT JOIN sensor_selection x ON x.location_id=t.location_id WHERE {where}
-                    ORDER BY t.priority, {"t.start_utc DESC," if wave == "uncovered" else ""} t.id
+                    ORDER BY {retry_order} t.priority, {time_order} t.id
                     """, params)
                 batch = []
                 locations = set()
@@ -211,7 +244,8 @@ def collection(root, raw, baseline, *, phase, limit, workers, wave="all", retry=
                         db.execute("UPDATE tasks SET state=?,summary=? WHERE id=?",
                                    (result["status"], json.dumps(result), task["id"]))
                     stats[result["status"]] += 1
-                    for field in ("rows", "indexed", "downloaded", "verified_raw_bytes"):
+                    for field in ("rows", "indexed", "downloaded", "verified_raw_bytes",
+                                  "archive_rejected_objects", "unrecognized_sensor_records"):
                         stats[field] += result.get(field, 0)
                 print(json.dumps(dict(phase=phase, wave=wave, attempted=len(seen), **stats)), flush=True)
                 if stats["blocked"]:

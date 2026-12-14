@@ -20,6 +20,10 @@ PREFIX = "records/csv.gz/locationid={location}/year={year}/"
 REQUIRED = {"location_id", "location", "datetime", "lat", "lon", "parameter", "value"}
 
 
+class ArchiveLocationMismatch(ValueError):
+    """The published object belongs to a different location than its S3 key."""
+
+
 def timestamp(value):
     parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     if parsed.tzinfo is None:
@@ -42,7 +46,7 @@ def rows_from_gzip(payload, location, *, audit=False):
         if None in row or any(row[key] is None for key in REQUIRED | {sensor, unit}):
             raise ValueError("Incomplete OpenAQ CSV row")
         if row["location_id"] != str(location):
-            raise ValueError("S3 object contains a mismatched location")
+            raise ArchiveLocationMismatch("S3 object contains a mismatched location")
         if row["parameter"] in POLLUTANTS:
             try:
                 measured = timestamp(row["datetime"])

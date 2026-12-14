@@ -90,41 +90,50 @@ def merge_month(db, schema, scans, weather, begin, end, output):
     matches = "USING (station_id, datetime_utc)"
     dupes = "month_source INNER JOIN duplicate_hours " + matches
     ordering = "frozen DESC, aq_fetched_at DESC NULLS LAST, file"
-    aggregate = {name: f"first({name} ORDER BY {ordering})" for name in schema.names}
+    winner_ranks = [f"row_number() OVER (hour_key ORDER BY {ordering}) AS metadata_rank"]
+    aggregate = {name: f"any_value({name}) FILTER (WHERE metadata_rank=1)" for name in schema.names}
     winner_licenses, unknown_licenses = [], []
     for key in ("station_id", "datetime_utc"):
         aggregate[key] = key
     for pollutant in POLLUTANTS:
         valid = f"{pollutant}_valid"
         source = f"{pollutant}_aq_source"
-        order = f"frozen DESC, ({source}='openaq_s3') DESC NULLS LAST"
+        order = f"{valid} DESC, frozen DESC, ({source}='openaq_s3') DESC NULLS LAST"
         receipt = "pm25_fetched_at" if pollutant == "pm25" else "aq_fetched_at"
         order += f", {receipt} DESC NULLS LAST, file"
+        rank = f"{pollutant}_rank"
+        winner_ranks.append(f"row_number() OVER (hour_key ORDER BY {order}) AS {rank}")
         related = [pollutant, source, f"{pollutant}_source_key", f"{pollutant}_sensor_id"]
         if pollutant == "pm25":
             related += ["pm25_fetched_at", "pm25_archive_object_modified_at"]
         for name in related:
-            aggregate[name] = f"first({name} ORDER BY {order}) FILTER (WHERE {valid})"
+            aggregate[name] = f"any_value({name}) FILTER (WHERE {valid} AND {rank}=1)"
         aggregate[valid] = f"bool_or({valid})"
         # Select the license with exactly the same ordering as the observation.
         # A course grid placeholder can win the metadata order but has no observation.
-        winning = f"first(data_license ORDER BY {order}) FILTER (WHERE {valid})"
+        winning = f"any_value(data_license) FILTER (WHERE {valid} AND {rank}=1)"
         winner_licenses.append(f"string_split({winning}, ' | ')")
         unknown_licenses.append(f"({aggregate[valid]} AND {winning} IS NULL)")
     license_list = f"list_sort(list_distinct(flatten([{', '.join(winner_licenses)}])))"
     aggregate["data_license"] = (f"CASE WHEN {' OR '.join(unknown_licenses)} THEN NULL "
                                  f"ELSE array_to_string({license_list}, ' | ') END")
+    weather_order = ("(temperature IS NOT NULL) DESC, (weather_product='reanalysis') DESC, frozen DESC, "
+                     "weather_fetched_at DESC NULLS LAST, file")
+    if "temperature" in schema.names:
+        winner_ranks.append(f"row_number() OVER (hour_key ORDER BY {weather_order}) AS weather_rank")
     for field in WEATHER_FIELDS:
-        aggregate[field] = (f"first({field} ORDER BY (weather_product='reanalysis') DESC, frozen DESC, "
-                            "weather_fetched_at DESC NULLS LAST, file) FILTER (WHERE temperature IS NOT NULL)")
+        aggregate[field] = f"any_value({field}) FILTER (WHERE temperature IS NOT NULL AND weather_rank=1)"
     aggregate["aq_fetched_at"] = "max(aq_fetched_at)"
     aggregate["observation_age_minutes"] = "epoch(max(aq_fetched_at)-datetime_utc)/60"
     aggregate["qc_flag"] = ("CAST((bit_or(qc_flag) & ~1) | CASE WHEN bool_or(pm25_valid) THEN 0 ELSE 1 END AS SMALLINT)")
     merge_fields = ", ".join(f"{aggregate[field]} AS {field}" for field in schema.names)
     sql = f"""
-        WITH merged AS (
+        WITH ranked AS (
+            SELECT month_source.*, {", ".join(winner_ranks)} FROM {dupes}
+            WINDOW hour_key AS (PARTITION BY station_id, datetime_utc)
+        ), merged AS (
             SELECT {fields} FROM month_source ANTI JOIN duplicate_hours {matches}
-            UNION ALL SELECT {merge_fields} FROM {dupes} GROUP BY station_id, datetime_utc
+            UNION ALL SELECT {merge_fields} FROM ranked GROUP BY station_id, datetime_utc
         )
         SELECT {fields} FROM merged WHERE {HAS_AQ}
         """
@@ -133,7 +142,7 @@ def merge_month(db, schema, scans, weather, begin, end, output):
                     if col in WEATHER_FIELDS else f"m.{col}" for col in schema.names]
         sql = f"""
             WITH observations AS ({sql}), supplement AS (
-                SELECT * FROM {pq_scan(weather)} WHERE {window}
+                SELECT * FROM {pq_scan(weather)} WHERE {window} AND temperature IS NOT NULL
                 QUALIFY row_number() OVER (PARTITION BY station_id,datetime_utc
                     ORDER BY (weather_model='era5') DESC,weather_fetched_at DESC,weather_run DESC)=1
             )
@@ -143,14 +152,15 @@ def merge_month(db, schema, scans, weather, begin, end, output):
     db.execute(f"COPY ({sql}) TO {literal(output.as_posix())} (FORMAT PARQUET, COMPRESSION ZSTD)")
 
 
-def materialize(db, stage, baseline, partitions, weather):
+def materialize(db, stage, baseline, partitions, weather, *, parent=None):
     schema = baseline_schema(baseline)
     inputs = [(path / "hourly.parquet", timestamp(result["start"]), timestamp(result["end"]))
               for path, result in partitions if result["rows"]]
-    baseline_files = sorted((baseline / "table").rglob("*.parquet"))
-    frozen = load(baseline / "manifest.json")
-    first = min([timestamp(frozen["start_utc"])] + [start for _, start, _ in inputs])
-    final = max([timestamp(frozen["end_utc"])] + [end for _, _, end in inputs])
+    inherited = parent or baseline
+    baseline_files = sorted((inherited / "table").rglob("*.parquet"))
+    frozen = load(inherited / "manifest.json")
+    first = min([timestamp(frozen.get("start_utc") or frozen["first_utc"])] + [start for _, start, _ in inputs])
+    final = max([timestamp(frozen.get("end_utc") or frozen["latest_utc"])] + [end for _, _, end in inputs])
     months = []
     intermediates = stage / ".monthly"
     intermediates.mkdir()
@@ -158,7 +168,16 @@ def materialize(db, stage, baseline, partitions, weather):
         end = begin + pd.offsets.MonthBegin()
         incoming = [path for path, start, stop in inputs if start < end and stop >= begin]
         supplements = [path for path, start, stop in weather if start < end and stop >= begin]
-        course = [p for p in baseline_files if p.parent.name == f"year={begin.year}"]
+        if parent:
+            course = [p for p in baseline_files
+                      if p.parent.name == f"month={begin.month:02d}" and p.parent.parent.name == f"year={begin.year}"]
+        else:
+            course = [p for p in baseline_files if p.parent.name == f"year={begin.year}"]
+        if not incoming and not course:
+            continue
+        if parent and len(course) == 1 and not incoming and not supplements:
+            months.append((begin, end, course[0]))
+            continue
         temp = intermediates / f"{begin:%Y-%m}.parquet"
         merge_month(db, schema, [(course, True), (incoming, False)], supplements, begin.isoformat(), end.isoformat(), temp)
         months.append((begin, end, temp))
@@ -336,14 +355,26 @@ def install_views(db, root, cutoff):
     db.execute(sql)
 
 
-def write_provenance(stage, root, raw, partitions):
+def write_provenance(stage, root, raw, partitions, *, include_discovery=True):
     runs = [load(path) for path in (root / "runs").glob("*.json")]
     logs = {run["log"] for run in runs if run and run.get("log")}
+    run_windows = defaultdict(list)
+    for run in runs:
+        if run and run.get("log") and run.get("started") and run.get("finished"):
+            run_windows[run["log"]].append((timestamp(run["started"]), timestamp(run["finished"])))
     benchmark = load(root / "weather_benchmark.json") or {}
     if benchmark.get("open_meteo_attempt_log"):
         logs.add(benchmark["open_meteo_attempt_log"])
-    metadata_fetched = load(root / "catalog" / "countries.json")["downloaded_utc"]
-    discovery_from = timestamp(metadata_fetched) - timedelta(minutes=10)
+    probe = load(root / "early_archive_probe.json") or {}
+    if probe.get("requests_log"):
+        logs.add(probe["requests_log"])
+        checked = timestamp(probe["checked_utc"])
+        started = timestamp(probe["started"]) if probe.get("started") else checked - timedelta(minutes=10)
+        run_windows[probe["requests_log"]].append((started, checked))
+    discovery_from = None
+    if include_discovery:
+        metadata_fetched = load(root / "catalog" / "countries.json")["downloaded_utc"]
+        discovery_from = timestamp(metadata_fetched) - timedelta(minutes=10)
     discovery_urls = {API + name for name in ("locations", "countries", "providers", "licenses")}
     counts = defaultdict(Counter)
     with gzip.open(stage / "collection_requests.jsonl.gz", "wb") as stream:
@@ -353,12 +384,15 @@ def write_provenance(stage, root, raw, partitions):
                     try:
                         entry = json.loads(line)
                         params = entry.get("params") or {}
-                        is_discovery = entry["url"] in discovery_urls and timestamp(entry["time"]) >= discovery_from
-                        is_benchmark = (entry["provider"] == "open-meteo" and benchmark.get("start")
+                        requested = timestamp(entry["time"])
+                        is_discovery = discovery_from and entry["url"] in discovery_urls and requested >= discovery_from
+                        is_benchmark = (discovery_from and entry["provider"] == "open-meteo" and benchmark.get("start")
                                         and params.get("start_date") == benchmark["start"][:10]
                                         and params.get("end_date") == benchmark["end"][:10]
-                                        and timestamp(entry["time"]) >= discovery_from)
-                        if path.name not in logs and not (is_discovery or is_benchmark):
+                                        and requested >= discovery_from)
+                        selected_run = (path.name in logs if include_discovery else
+                                        any(begin <= requested <= end for begin,end in run_windows[path.name]))
+                        if not (selected_run or is_discovery or is_benchmark):
                             continue
                     except (ValueError, KeyError):
                         continue
@@ -445,6 +479,17 @@ def coverage_map(stage, reference_map, db):
     save(stage / "observed_stations.geojson", dict(type="FeatureCollection", features=features))
 
 
+def preserved_observations(db, snapshot):
+    source = pq_scan(sorted((snapshot / "table").rglob("*.parquet")))
+    preserve = " OR ".join(f"(a.{p}_valid AND a.{p} IS DISTINCT FROM b.{p})" for p in POLLUTANTS)
+    check = db.execute(f"""
+        SELECT count_if({preserve}) FROM {source} a LEFT JOIN {TABLE} b USING(station_id,datetime_utc)
+        """).fetchone()[0]
+    if check:
+        raise ValueError(f"Release changed {check} valid observations from {snapshot.name}")
+    return check
+
+
 def release_metrics(db, baseline):
     counts = ", ".join(f"count_if({p}_valid) AS {p}" for p in POLLUTANTS)
     masks = " OR ".join(f"{p}_valid IS DISTINCT FROM ({p} IS NOT NULL)" for p in POLLUTANTS)
@@ -481,14 +526,8 @@ def release_metrics(db, baseline):
         SELECT count(DISTINCT country) FROM world_station_map WHERE observed_hours>0
         AND geography_status IN ('confirmed_polygon','corrected_polygon','confirmed_near_coast','corrected_near_coast')
         """).fetchone()[0]
-    frozen_sql = pq_scan(sorted((baseline / "table").rglob("*.parquet")))
     # Check all six valid baseline fields at their original keys, including overlapping live rows.
-    preserve = " OR ".join(f"(a.{p}_valid AND a.{p} IS DISTINCT FROM b.{p})" for p in POLLUTANTS)
-    check = db.execute(f"""
-        SELECT count_if({preserve}) FROM {frozen_sql} a LEFT JOIN {TABLE} b USING(station_id,datetime_utc)
-        """).fetchone()[0]
-    if check:
-        raise ValueError(f"Global release changed {check} valid baseline station-hour records")
+    check = preserved_observations(db, baseline)
     return dict(row, columns=len(db.execute(f"DESCRIBE {TABLE}").fetchall()), valid_by_pollutant=value_counters,
                 weather_by_variable=weather_counters, baseline_observation_mismatches=check,
                 weather_products={k or "missing": v for k, v in weather_products},

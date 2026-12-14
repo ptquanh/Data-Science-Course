@@ -182,7 +182,8 @@ def benchmark(root, raw, baseline, config):
     return report
 
 
-def backfill_weather(root, raw, baseline, *, source, phase, limit, station_ids=()):
+def backfill_weather(root, raw, baseline, *, source, phase, limit, station_ids=(), include_benchmark=False,
+                     native_calendar_year=False, cache_root=None):
     """Produce weather-only staging shards. The release attaches them to observed hours."""
     import json
 
@@ -206,7 +207,7 @@ def backfill_weather(root, raw, baseline, *, source, phase, limit, station_ids=(
         station = json.loads(result["payload"])
         if station_ids and station["station_id"] not in station_ids and str(station["location_id"]) not in station_ids:
             continue
-        if station["station_id"] in base_ids and not station_ids:
+        if station["station_id"] in base_ids and not station_ids and not include_benchmark:
             continue
         summary = json.loads(result["summary"])
         start, end = timestamp(result["start_utc"]), max(map(timestamp, summary["latest"].values()))
@@ -216,7 +217,7 @@ def backfill_weather(root, raw, baseline, *, source, phase, limit, station_ids=(
         selected.append((station, start, end, jobkey))
         if len(selected) >= limit:
             break
-    raw_weather = root / "weather"
+    raw_weather = cache_root or root / "weather"
     if source == "native" and selected:
         model = NativeERA5()
     schema = baseline_schema(baseline)
@@ -224,6 +225,7 @@ def backfill_weather(root, raw, baseline, *, source, phase, limit, station_ids=(
              "weather_fetched_at", "weather_model", "weather_product", "weather_run"]
     weather_schema = pa.schema([schema.field(name) for name in names])
     successes, failures = [], []
+    hits = misses = 0
     groups = defaultdict(list)
     with exclusive(root / "weather.worker.lock", timeout=4):
         for station, start, end, jobkey in selected:
@@ -248,8 +250,17 @@ def backfill_weather(root, raw, baseline, *, source, phase, limit, station_ids=(
                     if end < start:
                         failures.append(dict(station_id=station["station_id"], reason="outside_native_archive"))
                         continue
-                    weather, _ = model.read(station, start, end, raw_weather)
-                    rows = weather["rows"]
+                    windows = [(start, end)]
+                    if native_calendar_year:
+                        windows = [(max(first_hour, pd.Timestamp(f"{year}-01-01",tz="UTC")),
+                                    min(last_hour, pd.Timestamp(f"{year+1}-01-01",tz="UTC") - pd.Timedelta(hours=1)))
+                                   for year in range(start.year, end.year+1)]
+                    rows = []
+                    for first, last in windows:
+                        weather, cached = model.read(station, first, last, raw_weather)
+                        hits += int(cached)
+                        misses += int(not cached)
+                        rows.extend(weather["rows"])
                 else:
                     rows = list(weather_rows(archives.get(station["station_id"], []), station["station_id"]))
                 rows = [dict(row, station_id=station["station_id"], datetime_utc=timestamp(row["datetime_utc"]),
@@ -270,6 +281,6 @@ def backfill_weather(root, raw, baseline, *, source, phase, limit, station_ids=(
                                      http_status=getattr(error, "status", None)))
     result = dict(source=source, phase=phase, started=started, finished=utcnow().isoformat(),
                   elapsed_seconds=round(monotonic() - timer, 2), log=http.log.name,
-                  succeeded=successes, failed=failures)
+                  succeeded=successes, failed=failures, grid_cache_hits=hits, grid_cache_misses=misses)
     save(root / "runs" / f"weather-{source}-{utcnow():%Y%m%dT%H%M%S}.json", result)
     return result
