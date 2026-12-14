@@ -4,7 +4,7 @@ GlobalAirBench là bộ dữ liệu theo giờ UTC cấp trạm cho đồ án Kh
 
 Course Release là snapshot cố định dùng cho EDA và thí nghiệm. Rolling Dataset có cùng schema và bản cập nhật riêng cho các trạm demo. Xem [bàn giao v1.1](reports/COURSE_V11_FINAL_STATUS.md) và [bàn giao v1](reports/FINAL_STATUS.md), [chất lượng dữ liệu](reports/DATA_QUALITY_REPORT.md) và [ràng buộc nguồn](docs/KNOWN_LIMITATIONS.md).
 
-Global Expansion dùng danh mục OpenAQ toàn cầu và lưu các mốc thu thập địa lý riêng dưới `releases/global-full/`. Xem [quy trình mở rộng toàn cầu](docs/GLOBAL_EXPANSION.md).
+Global Expansion dùng danh mục OpenAQ toàn cầu và lưu các mốc thu thập địa lý riêng dưới `releases/global-full/`. Xem [bàn giao mốc 14/12/2026](reports/GLOBAL_EXPANSION_20261214.md) và [quy trình mở rộng toàn cầu](docs/GLOBAL_EXPANSION.md).
 
 ## Chạy từ thư mục repo
 
