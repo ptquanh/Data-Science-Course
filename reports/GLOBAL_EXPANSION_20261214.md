@@ -1,9 +1,56 @@
 # GlobalAirBench Global Expansion ngày 14/12/2026
 
-Bản bàn giao nằm tại `releases/global-full/milestone-20261214-geography/`.
-Mốc này ưu tiên độ phủ địa lý. Course Release v1.1 giữ nguyên dữ liệu và
+Bản hiệu chỉnh dùng cho EDA nằm tại
+`releases/global-full/milestone-20261214-geography-metadata-v1/` và được đóng gói
+trong `GlobalAirBench_Global_Expansion_Metadata_v1.zip`. Mốc gốc nằm tại
+`releases/global-full/milestone-20261214-geography/`. Đây là mốc độ phủ địa lý
+từ phần lịch sử OpenAQ đã thu thập. Course Release v1.1 phục vụ ML và giữ nguyên dữ liệu cùng
 tập test, với 1.707.618 dòng, 86 cột và 1.185.676 nhãn PM2.5. Kiểm tra
 toàn bộ khóa kế thừa xác nhận 0 giờ có giá trị hợp lệ thay đổi.
+
+## Hiệu chỉnh metadata và chuyển giai đoạn
+
+Dòng lưới rỗng của Course v1.1 được ưu tiên khi ghép metadata, nên
+`data_license` thành NULL dù giá trị đo đã được chọn từ OpenAQ API v3.
+Bộ ghép hiện lấy giấy phép theo bản ghi thực sự được chọn cho từng chất.
+Năm dòng có thời điểm kết thúc 00:00 UTC ngày 14/12/2026 được đối chiếu với
+catalog tại thời điểm thu và metadata OpenAQ truy vấn có xác thực. Khoảng đo
+bắt đầu lúc 23:00 UTC ngày 13/12. Ngày địa phương dùng để đối chiếu là
+13/12 tại Mỹ và Colombia, 14/12 tại Úc và Việt Nam.
+
+| Location | Giấy phép có hiệu lực | Attribution do OpenAQ trả về |
+| --- | --- | --- |
+| 1100 | US Public Domain | Unknown Governmental Organization |
+| 3163445 | CC BY 4.0 | Juan Carlos |
+| 3276359 | CC BY 4.0 | Thomas Versteeg |
+| 4937213 | CC BY 4.0 | Alejandro Piracoca Mayorga |
+| 5522 | CC BY-SA 4.0 | Unknown Governmental Organization |
+
+Hai mục “Unknown Governmental Organization” giữ nguyên cách ghi của OpenAQ.
+`license_evidence.json` ghi nguồn, giờ truy vấn và điều khoản. File
+`license_attribution.json` và view `reviewed_license_attribution` lưu ngày
+hiệu lực, attribution và cảm biến của từng dòng. [Tài liệu giấy phép theo location của OpenAQ](https://docs.openaq.org/resources/locations)
+
+Trạm Dhekelia `663502` giữ mã nguồn `-99`. Dùng ID
+`territory:dhekelia` và tên **Dhekelia Sovereign Base Area** để hiển thị.
+Đây là ID vùng lãnh thổ nội bộ. [Tài liệu chính thức về các lãnh thổ Anh](https://assets.publishing.service.gov.uk/media/69b1718558d4ef5adaf0e46a/UK_Overseas_Territories_Information_paper.pdf)
+
+Bản hiệu chỉnh có 87 checksum khớp, 35 phân vùng giữ nguyên từng byte và
+85 cột còn lại của phân vùng tháng 12/2026 khớp toàn bộ. Bảng vẫn có
+1.499.382 dòng, 86 cột, 465 trạm và 151 đơn vị địa lý. Tổng kiểm thử offline
+là 21 bài đạt, hai bài tích hợp nguồn chạy theo chế độ opt-in được bỏ qua.
+SHA-256 của ZIP hiệu chỉnh là
+`7b513f89306ec08b1b035468479d24fdc7b24c2e0aba12f1019a983ebffe56ed`.
+SHA-256 của danh sách checksum trong bản hiệu chỉnh là
+`5155b82bea69549319be7bb9bf9d55856a3b15d7d2688e443c05bf34c724980a`.
+
+Giai đoạn hiện tại là **EDA và Machine Learning**. Dùng Global Expansion
+cho EDA và visualization, Course v1.1 cho ML và Rolling Dataset cho live
+forecasting và time recommendation. Catalog 26.715 địa điểm, 465 trạm có
+quan trắc, 46 ứng viên benchmark lịch sử của Course v1.1 và 88 ứng viên
+persistence còn dữ liệu mới tại thời điểm freeze là các nhóm riêng. Rolling
+Dataset áp dụng điều kiện live tại thời điểm phát hành dự báo. Hàng đợi
+140.478 tác vụ tiếp tục ở trạng thái chờ trong đợt hiệu chỉnh.
 
 ## Phạm vi đã thu
 

@@ -13,11 +13,31 @@ SOURCE = "https://www.naturalearthdata.com/downloads/10m-cultural-vectors/"
 BOUNDARY_CLEARANCE_DEGREES = .04
 REPORTED_POLYGON_SEPARATION_DEGREES = 1
 COASTAL_CLEARANCE_DEGREES = .025
+DHEKELIA_ID = "territory:dhekelia"
+DHEKELIA_NAME = "Dhekelia Sovereign Base Area"
 SCHEMA = pa.schema([
     ("location_id", pa.int64()), ("reported_country", pa.string()), ("reported_continent", pa.string()),
     ("polygon_country", pa.string()), ("polygon_continent", pa.string()), ("polygon_name", pa.string()),
     ("country", pa.string()), ("continent", pa.string()), ("geography_status", pa.string()),
 ])
+
+
+def add_geography_identity(table, country_records):
+    names = {entry["code"]: entry["name"] for entry in country_records}
+    ids, labels, types = [], [], []
+    for row in table.select(["country", "polygon_country", "polygon_name"]).to_pylist():
+        code = row["country"]
+        if code == row["polygon_country"] == "-99" and row["polygon_name"] == "Dhekelia":
+            ids.append(DHEKELIA_ID)
+            labels.append(DHEKELIA_NAME)
+            types.append("sovereign_base_area")
+        else:
+            ids.append(f"code:{code}" if code else None)
+            labels.append(names.get(code) or (row["polygon_name"] if code == row["polygon_country"] else code))
+            types.append("source_or_mapped_code" if code else None)
+    for field, values in (("geography_id", ids), ("geography_name", labels), ("geography_type", types)):
+        table = table.append_column(field, pa.array(values, type=pa.string()))
+    return table
 
 
 def map_units(path):
@@ -86,4 +106,6 @@ def audit_geography(catalog, polygons, output):
         elif hits:
             result["geography_status"] = "ambiguous_polygon"
         results.append(result)
-    pq.write_table(pa.Table.from_pylist(results, schema=SCHEMA), output, compression="zstd")
+    registry = load(catalog.with_name("countries.json")) or {"records": []}
+    table = add_geography_identity(pa.Table.from_pylist(results, schema=SCHEMA), registry["records"])
+    pq.write_table(table, output, compression="zstd")

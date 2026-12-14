@@ -10,6 +10,7 @@ from .global_release import freeze, verify
 from .global_weather import backfill_weather, benchmark
 from .http import Http, utcnow
 from .live import openaq_key
+from .metadata_correction import repair_release
 from .openaq import timestamp
 from .processing import last_complete
 from .storage import load
@@ -55,6 +56,10 @@ def main():
     release.add_argument("destination", type=Path)
     release.add_argument("--natural-earth", type=Path, required=True)
     release.add_argument("--map-units", type=Path, required=True)
+    repair = actions.add_parser("metadata-correction")
+    repair.add_argument("source", type=Path)
+    repair.add_argument("destination", type=Path)
+    repair.add_argument("--evidence", type=Path, required=True)
     check = actions.add_parser("verify")
     check.add_argument("snapshot", type=Path)
     args = parser.parse_args()
@@ -91,6 +96,8 @@ def main():
                                       station_ids=args.station)
         case "freeze":
             result = freeze(root, raw, baseline, args.destination, args.natural_earth, args.map_units)
+        case "metadata-correction":
+            result = repair_release(args.source, args.destination, baseline, args.evidence)
         case "verify":
             result = verify(args.snapshot)
     print(json.dumps(result, ensure_ascii=False, default=str))

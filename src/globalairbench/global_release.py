@@ -91,6 +91,7 @@ def merge_month(db, schema, scans, weather, begin, end, output):
     dupes = "month_source INNER JOIN duplicate_hours " + matches
     ordering = "frozen DESC, aq_fetched_at DESC NULLS LAST, file"
     aggregate = {name: f"first({name} ORDER BY {ordering})" for name in schema.names}
+    winner_licenses, unknown_licenses = [], []
     for key in ("station_id", "datetime_utc"):
         aggregate[key] = key
     for pollutant in POLLUTANTS:
@@ -105,6 +106,14 @@ def merge_month(db, schema, scans, weather, begin, end, output):
         for name in related:
             aggregate[name] = f"first({name} ORDER BY {order}) FILTER (WHERE {valid})"
         aggregate[valid] = f"bool_or({valid})"
+        # Select the license with exactly the same ordering as the observation.
+        # A course grid placeholder can win the metadata order but has no observation.
+        winning = f"first(data_license ORDER BY {order}) FILTER (WHERE {valid})"
+        winner_licenses.append(f"string_split({winning}, ' | ')")
+        unknown_licenses.append(f"({aggregate[valid]} AND {winning} IS NULL)")
+    license_list = f"list_sort(list_distinct(flatten([{', '.join(winner_licenses)}])))"
+    aggregate["data_license"] = (f"CASE WHEN {' OR '.join(unknown_licenses)} THEN NULL "
+                                 f"ELSE array_to_string({license_list}, ' | ') END")
     for field in WEATHER_FIELDS:
         aggregate[field] = (f"first({field} ORDER BY (weather_product='reanalysis') DESC, frozen DESC, "
                             "weather_fetched_at DESC NULLS LAST, file) FILTER (WHERE temperature IS NOT NULL)")
@@ -224,6 +233,7 @@ CREATE OR REPLACE VIEW world_station_map AS
 SELECT c.location_id, coalesce(o.station_id,c.station_id) AS station_id, c.station_name,
        coalesce(o.country,g.country,c.country) AS country, coalesce(o.continent,g.continent,c.continent) AS continent,
        g.reported_country, g.reported_continent, g.geography_status,
+       g.geography_id, g.geography_name, g.geography_type,
        c.latitude, c.longitude, c.activity, c.eligibility, c.first, c.latest AS latest_metadata_utc,
        c.has_pm25 AS catalog_pm25, c.has_other_pollutants AS catalog_other_pollutants,
        coalesce(o.observed_hours,0) AS observed_hours, coalesce(o.pm25_hours,0) AS pm25_hours,
@@ -237,7 +247,9 @@ SELECT CAST(floor(latitude) AS INTEGER) AS latitude_bin, CAST(floor(longitude) A
 FROM world_station_map WHERE latitude IS NOT NULL AND longitude IS NOT NULL GROUP BY ALL;
 
 CREATE OR REPLACE VIEW country_coverage AS
-SELECT country, count(*) AS discovered_stations, count_if(eligibility='eligible_metadata') AS eligible_stations,
+SELECT country, min(geography_id) AS geography_id, min(geography_name) AS geography_name,
+       min(geography_type) AS geography_type,
+       count(*) AS discovered_stations, count_if(eligibility='eligible_metadata') AS eligible_stations,
        count_if(observed_hours>0) AS observed_stations, count_if(pm25_hours>0) AS pm25_stations,
        count_if(observed_hours>0 AND geography_status IN ('confirmed_polygon','corrected_polygon'))
            AS station_coordinates_confirmed,
@@ -563,7 +575,7 @@ def freeze(root, raw, baseline, destination, natural_earth, map_units):
             request_counts = write_provenance(stage, root, raw, partitions)
             parquet_bytes = sum(p.stat().st_size for p in (stage / "table").rglob("*.parquet"))
             manifest = dict(metrics, schema_version=SCHEMA_VERSION, storage_version=LAYOUT_VERSION,
-                            acquisition_scope="progress milestone, historical and weather backfill pending",
+                            acquisition_scope="geographic coverage milestone; historical and weather backfill pending",
                             generated_utc=cutoff, queue_status=status, catalog=summary, processed_parquet_bytes=parquet_bytes,
                             raw_bytes=sum(p.stat().st_size for p in raw.rglob("*") if p.is_file()),
                             global_weather_cache_bytes=sum(p.stat().st_size for p in (root / "weather").rglob("*") if p.is_file()),

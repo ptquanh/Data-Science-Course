@@ -8,7 +8,10 @@ import pytest
 from globalairbench import geography
 from globalairbench.global_catalog import discover_global
 from globalairbench.global_queue import historical_ranges, queue_connect, split_pending_history
-from globalairbench.global_release import TABLE, feature_sql, verify_features
+from globalairbench.global_release import TABLE, feature_sql, merge_month, verify_features
+from globalairbench.metadata_correction import supported_license
+from globalairbench.openaq import API
+from globalairbench.stations import POLLUTANTS
 
 
 class CatalogFixture:
@@ -99,3 +102,68 @@ def test_geographic_correction_preserves_reported_labels(tmp_path, monkeypatch):
         ("CN", "CN", "confirmed_polygon"),
         ("CN", "CN", "no_polygon_match"),
     ]
+
+
+def test_empty_course_row_cannot_erase_live_observation_license(tmp_path):
+    hour = datetime(2026, 12, 14, tzinfo=UTC)
+    rows = [
+        dict(station_id="test", datetime_utc=hour, data_license=None,
+             pm25=None, pm25_fetched_at=None, aq_fetched_at=None),
+        dict(station_id="test", datetime_utc=hour, data_license="CC BY 4.0",
+             pm25=9.2, pm25_fetched_at=hour, aq_fetched_at=hour),
+        dict(station_id="test", datetime_utc=hour, data_license="Discarded API revision",
+             pm25=8., pm25_fetched_at=hour - timedelta(minutes=1), aq_fetched_at=hour - timedelta(minutes=1)),
+        dict(station_id="test", datetime_utc=hour, data_license="CC BY-SA 4.0 | CC BY 4.0",
+             pm25=None, pm25_fetched_at=None, aq_fetched_at=hour),
+    ]
+    for row in rows:
+        row.update({f"{p}_valid": False for p in POLLUTANTS})
+        row.update({f"{p}_aq_source": None for p in POLLUTANTS})
+    for row in rows[1:3]:
+        row.update(pm25_valid=True, pm25_aq_source="openaq_v3")
+    rows[3].update(pm10_valid=True, pm10_aq_source="openaq_s3")
+    schema = pa.Table.from_pylist(rows).schema
+    baseline, live, output = (tmp_path / name for name in ("baseline.parquet", "live.parquet", "output.parquet"))
+    pq.write_table(pa.Table.from_pylist(rows[:1], schema=schema), baseline)
+    pq.write_table(pa.Table.from_pylist(rows[1:], schema=schema), live)
+    with duckdb.connect() as db:
+        merge_month(db, schema, [([baseline], True), ([live], False)], [], hour.isoformat(),
+                    (hour + timedelta(hours=1)).isoformat(), output)
+        assert db.execute("SELECT pm25, data_license FROM read_parquet(?)", [str(output)]).fetchall() == [
+            (9.2, "CC BY 4.0 | CC BY-SA 4.0")]
+        rows[1]["data_license"] = None
+        pq.write_table(pa.Table.from_pylist(rows[1:], schema=schema), live)
+        merge_month(db, schema, [([baseline], True), ([live], False)], [], hour.isoformat(),
+                    (hour + timedelta(hours=1)).isoformat(), output)
+        assert db.execute("SELECT pm25, data_license FROM read_parquet(?)", [str(output)]).fetchall() == [(9.2, None)]
+
+
+def test_license_evidence_uses_the_local_day_of_the_measurement_interval():
+    hour = datetime(2026, 12, 14, tzinfo=UTC)
+    entry = dict(id=41, name="CC BY 4.0", dateFrom="2026-12-13", dateTo="2026-12-13",
+                 attribution={"name": "Data owner", "url": None})
+    location = dict(id=1100, timezone="America/New_York", licenses=[entry])
+    frozen = dict(location, sensors=[{"id": 1974, "parameter": {"name": "pm25"}}])
+    refreshed = dict(location, sensors=[{"id": 1974, "parameter": "pm25"}],
+                     source={"url": f"{API}locations/1100", "http_status": 200})
+    terms = dict(name="CC BY 4.0", attributionRequired=True, redistributionAllowed=True, modificationAllowed=True,
+                 sourceUrl="https://creativecommons.org/licenses/by/4.0/")
+    registry = {41: dict(terms, source={"url": f"{API}licenses/41", "http_status": 200})}
+    row = {f"{pollutant}_valid": False for pollutant in POLLUTANTS}
+    row.update(location_id=1100, station_id="openaq-1100", timezone=location["timezone"],
+               pm25_valid=True, pm25_sensor_id=1974, pm25_aq_source="openaq_v3")
+    result = supported_license(row, frozen, refreshed, registry, {41: terms}, hour)
+    assert result["local_first_day"] == result["local_last_day"] == "2026-12-13"
+    assert result["attribution"] == {"name": "Data owner", "url": None}
+    refreshed["licenses"] = [dict(entry, dateFrom="2026-12-14")]
+    with pytest.raises(ValueError, match="Concordant single location license unavailable"):
+        supported_license(row, frozen, refreshed, registry, {41: terms}, hour)
+
+
+def test_dhekelia_visualization_identity_retains_source_code():
+    table = pa.Table.from_pylist([dict(country="-99", reported_country="-99", polygon_country="-99", polygon_name="Dhekelia")])
+    result, = geography.add_geography_identity(table, [{"code": "-99", "name": "Dhekelia"}]).to_pylist()
+    assert result["country"] == result["reported_country"] == "-99"
+    assert result["geography_id"] == "territory:dhekelia"
+    assert result["geography_name"] == "Dhekelia Sovereign Base Area"
+    assert result["geography_type"] == "sovereign_base_area"

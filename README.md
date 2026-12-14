@@ -2,9 +2,15 @@
 
 GlobalAirBench là bộ dữ liệu theo giờ UTC cấp trạm cho đồ án Khoa học Dữ liệu. Bảng `global_air_quality_hourly` ghép quan trắc OpenAQ với khí tượng mô hình Open-Meteo. Khóa là `station_id, datetime_utc`. PM2.5 thiếu được giữ null.
 
-Course Release là snapshot cố định dùng cho EDA và thí nghiệm. Rolling Dataset có cùng schema và bản cập nhật riêng cho các trạm demo. Xem [bàn giao v1.1](reports/COURSE_V11_FINAL_STATUS.md) và [bàn giao v1](reports/FINAL_STATUS.md), [chất lượng dữ liệu](reports/DATA_QUALITY_REPORT.md) và [ràng buộc nguồn](docs/KNOWN_LIMITATIONS.md).
+## Giai đoạn EDA và Machine Learning
 
-Global Expansion dùng danh mục OpenAQ toàn cầu và lưu các mốc thu thập địa lý riêng dưới `releases/global-full/`. Xem [bàn giao mốc 14/12/2026](reports/GLOBAL_EXPANSION_20261214.md) và [quy trình mở rộng toàn cầu](docs/GLOBAL_EXPANSION.md).
+| Dataset | Vai trò |
+| --- | --- |
+| Course Release v1.1 | Huấn luyện và đánh giá ML với các tập train, validation và test đã đóng băng. [Bàn giao v1.1](reports/COURSE_V11_FINAL_STATUS.md) |
+| Global Expansion | EDA và visualization toàn cầu. Đây là mốc độ phủ địa lý từ phần lịch sử OpenAQ đã thu thập. Dùng bản hiệu chỉnh tại `releases/global-full/milestone-20261214-geography-metadata-v1/`. [Bàn giao Global Expansion](reports/GLOBAL_EXPANSION_20261214.md) |
+| Rolling Dataset | Live forecasting và time recommendation cho các trạm vượt qua kiểm tra dữ liệu và độ mới. [Quy trình cập nhật](docs/LIVE_UPDATE.md) |
+
+Global Expansion có 26.715 địa điểm trong catalog và 465 trạm có quan trắc trong snapshot. Điều kiện benchmark được xác định trong Course v1.1 theo cấu hình và horizon. Điều kiện live được kiểm tra tại thời điểm phát hành dự báo trên Rolling Dataset. Cờ freshness của Global Expansion phản ánh thời điểm snapshot.
 
 ## Chạy từ thư mục repo
 
@@ -29,7 +35,10 @@ import duckdb
 
 con = duckdb.connect()
 con.execute("SET TimeZone='UTC'")
-con.execute(Path("global_air_quality_hourly.sql").read_text())
+query_file = Path("views.sql")
+if not query_file.is_file():
+    query_file = Path("global_air_quality_hourly.sql")
+con.execute(query_file.read_text(encoding="utf-8"))
 con.sql("""
     SELECT country, COUNT(*) AS hours, COUNT(pm25) AS observed_hours
     FROM global_air_quality_hourly

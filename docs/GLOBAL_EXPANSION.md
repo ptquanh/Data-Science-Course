@@ -1,8 +1,31 @@
 # GlobalAirBench global expansion
 
-The course uses the frozen Course v1.1 release and its existing test split.
-Global milestones add geographic coverage for EDA and subsequent work. A global
-milestone records the exact queue state and measurement scope at freeze.
+The course uses the frozen Course v1.1 release and its existing test split for
+ML. Global Expansion is a geographic coverage milestone based on the acquired
+portion of OpenAQ history. Use it for geographic EDA and visualization. The
+Rolling Dataset supports live forecasting and time recommendation. Catalog
+locations, observed stations, course benchmark eligibility and live readiness
+are separate measures. A milestone records the queue state and measurement
+scope at freeze.
+
+## Metadata correction for 2026-12-14
+
+The metadata revision is published separately from the original milestone.
+`license_evidence.json` and `license_attribution.json` record the location
+license, validity dates and attribution for the five reviewed hours.
+`reviewed_license_attribution` exposes those entries in DuckDB. The
+geography catalog, coverage views and station GeoJSON retain OpenAQ's `-99`
+and expose `territory:dhekelia` with the label **Dhekelia Sovereign Base Area**.
+For visualization use `geography_id` and `geography_name`. Dhekelia's id
+belongs to the local territory namespace for sovereign base areas.
+
+```powershell
+globalairbench-global metadata-correction releases/global-full/milestone-20261214-geography releases/global-full/milestone-20261214-geography-metadata-v1 --evidence configs/global-expansion-20261214-license-evidence.json
+globalairbench-global verify releases/global-full/milestone-20261214-geography-metadata-v1
+```
+
+The correction works offline from the frozen snapshots and the versioned
+evidence. [OpenAQ location licenses](https://docs.openaq.org/resources/locations) · [UK Overseas Territories information paper](https://assets.publishing.service.gov.uk/media/69b1718558d4ef5adaf0e46a/UK_Overseas_Territories_Information_paper.pdf)
 
 ## Acquisition
 
