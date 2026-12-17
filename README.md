@@ -2,6 +2,10 @@
 
 GlobalAirBench là bộ dữ liệu theo giờ UTC cấp trạm cho đồ án Khoa học Dữ liệu. Bảng `global_air_quality_hourly` ghép quan trắc OpenAQ với khí tượng Open-Meteo và ERA5 lưới gốc. Khóa là `station_id, datetime_utc`. PM2.5 thiếu được giữ null.
 
+## Bản nộp đồ án
+
+[Báo cáo, slide tổng hợp và lời thoại EDA](final_project/globalairbench/README.md) nằm trong `final_project/globalairbench/`. Các [notebook thí nghiệm v6](experiments/) đọc snapshot cục bộ tại `data/global_air_quality_v6_raw.parquet`.
+
 ## Giai đoạn EDA và Machine Learning
 
 | Dataset | Vai trò |
