@@ -33,6 +33,17 @@ Chào mừng bạn đến với **Data-Science-Course** — kho lưu trữ tổn
 
 ---
 
+## 🏆 Nhật ký Bảo vệ & Nhận xét của Giảng viên
+
+Dưới đây là tổng hợp các nhận xét và góp ý từ Giảng viên hướng dẫn (**TS. Nguyễn Thị Tuyết Hải**) sau buổi bảo vệ đồ án **GlobalAirBench**:
+
+- **Mở rộng mô hình:** Nên thử nghiệm thêm các mô hình thuộc họ **CNN** để khai thác sâu hơn đặc trưng chuỗi thời gian / không gian.
+- **Đánh giá sai số (RMSE):** Chỉ số **RMSE** còn hơi cao, có thể do mô hình sử dụng còn đơn giản/chưa đủ mạnh nhưng ở mức chấp nhận được.
+- **Điểm cộng nổi bật:** Nguồn **dữ liệu uy tín**, **slide đẹp**, cách thực hiện và trình bày **chỉn chu**.
+- **Đánh giá chung:** Cô khá hài lòng với kết quả đồ án; nếu muốn đạt điểm tuyệt đối **10/10** cần phát triển thêm thành một bài báo khoa học (**paper**).
+
+---
+
 ## 📚 Phân Chia Chương Bài Học & Bài Tập Thực Hành (`course/`)
 
 ### 1. Bài giảng theo chương (`course/lessons/`)
@@ -217,9 +228,9 @@ con.sql("""
 
 Repository và Đồ án **GlobalAirBench** được thực hiện bởi nhóm 3 thành viên. Các thành viên phối hợp từ khâu thu thập/kiểm toán dữ liệu thực tế đến trực quan hóa EDA, xây dựng mô hình dự báo và hoàn thiện báo cáo bảo vệ.
 
-| <div align="center"><img src="https://github.com/ptquanh.png" width="100px;" alt="ptquanh"/><br /><sub><b>Phan Tuấn Quốc Anh (Peter Phan)</b></sub><br /><sub><i>Trưởng nhóm</i></sub></div> | <div align="center"><img src="https://github.com/lekien0108.png" width="100px;" alt="lekien0108"/><br /><sub><b>Lê Trung Kiên</b></sub><br /><sub><i>Thành viên</i></sub></div> | <div align="center"><img src="https://github.com/github.png" width="100px;" alt="taze"/><br /><sub><b>Đặng Thành Tài</b></sub><br /><sub><i>Thành viên</i></sub></div> |
+| <div align="center"><img src="https://github.com/ptquanh.png" width="100px;" alt="ptquanh"/><br /><sub><b>Phan Tuấn Quốc Anh (Peter Phan)</b></sub><br /><sub><i>Trưởng nhóm</i></sub></div> | <div align="center"><img src="https://github.com/kienle0108.png" width="100px;" alt="kienle0108"/><br /><sub><b>Lê Trung Kiên</b></sub><br /><sub><i>Thành viên</i></sub></div> | <div align="center"><img src="https://github.com/DTTaze.png" width="100px;" alt="DTTaze"/><br /><sub><b>Đặng Thành Tài</b></sub><br /><sub><i>Thành viên</i></sub></div> |
 | :---: | :---: | :---: |
-| [🔗 GitHub Profile](https://github.com/ptquanh) | [🔗 GitHub Profile](https://github.com/lekien0108) | Phụ trách EDA & Thuyết trình |
+| [🔗 GitHub Profile](https://github.com/ptquanh) | [🔗 GitHub Profile](https://github.com/kienle0108) | [🔗 GitHub Profile](https://github.com/DTTaze) |
 
 > _Nếu bạn thấy tài liệu hoặc bộ dữ liệu **GlobalAirBench** hữu ích cho quá trình học tập và nghiên cứu Khoa học Dữ liệu, đừng ngần ngại kết nối với chúng mình qua GitHub hoặc để lại một ⭐ cho repo nhé!_
 
