@@ -6,7 +6,6 @@ from datetime import timedelta
 import gzip
 import json
 import os
-from pathlib import Path
 import shutil
 from time import monotonic
 from uuid import uuid4

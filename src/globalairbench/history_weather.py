@@ -12,7 +12,7 @@ import pyarrow.parquet as pq
 
 from .global_collection import baseline_schema, checkpoint, reserve_disk, MIN_FREE
 from .global_queue import queue_connect
-from .global_release import TABLE_GLOB, data_paths, WEATHER_FIELDS
+from .global_release import data_paths, WEATHER_FIELDS
 from .global_weather import NativeERA5
 from .http import utcnow
 from .openaq import timestamp

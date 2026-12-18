@@ -10,7 +10,6 @@ from requests import RequestException
 from .http import HttpError, utcnow
 from .openaq import hourly_row, paginate, timestamp
 from .processing import at_deployment, conversion, last_complete, licenses_at
-from .stations import POLLUTANTS
 from .storage import identity, load, save
 
 HOUR = timedelta(hours=1)

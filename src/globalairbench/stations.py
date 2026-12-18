@@ -10,7 +10,7 @@ import random
 import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from .http import Http, utcnow
+from .http import utcnow
 from .storage import save, load, write
 
 REFERENCE = "https://huggingface.co/datasets/xuxing123/AirQualityBench/resolve/main/selected_nodes_metadata.csv"

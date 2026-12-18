@@ -52,4 +52,4 @@ con.sql("""
 """).show()
 ```
 
-Mỗi snapshot gồm Parquet, mẫu CSV, schema máy đọc được, danh sách trạm, thống kê, manifest và SHA-256. Các file lớn được lưu local. SHA và vị trí snapshot cụ thể ở [báo cáo bàn giao](reports/FINAL_STATUS.md). Mã và tài liệu HCMC-AirBench đã commit được lưu trong [archive](archive/hcmc-airbench/README.md).
+Mỗi snapshot gồm Parquet, mẫu CSV, schema máy đọc được, danh sách trạm, thống kê, manifest và SHA-256. Các file lớn được lưu local. SHA và vị trí snapshot cụ thể ở [báo cáo bàn giao](reports/FINAL_STATUS.md).
