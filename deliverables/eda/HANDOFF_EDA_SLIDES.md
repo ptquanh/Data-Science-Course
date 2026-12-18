@@ -1,6 +1,6 @@
 # Tài liệu Bàn giao — Bộ Slide EDA GlobalAirBench V2
 
-Hướng dẫn này ghi lại quy trình dựng bản EDA tiếng Việt 14 slide từ snapshot v5. Bản nộp hiện tại là [deck tổng hợp tiếng Anh 38 slide](../GlobalAirBench_Full_Presentation.pptx), với phần EDA ở slide 11–23 và [lời thoại riêng](../GlobalAirBench_EDA_Speaker_Script_EN.md). Snapshot v6 dành cho các notebook thí nghiệm và báo cáo v3.
+Hướng dẫn này ghi lại quy trình dựng bản EDA tiếng Việt 14 slide từ snapshot v5. Bản nộp hiện tại là [deck tổng hợp tiếng Anh 38 slide](../GlobalAirBench_Full_Presentation.pptx), với phần EDA ở slide 11–23. Snapshot v6 dành cho các notebook thí nghiệm và báo cáo cuối kỳ.
 
 ---
 
@@ -100,7 +100,7 @@ Quy trình dựng tạo bản EDA tiếng Việt **14 slide** tại `build/eda/G
   - Render chuỗi khung hình 3D quả cầu xoay và diorama `5` thiết bị đo cho Slide `3–10` lưu trong `build/eda/media/`.
 - **`scripts/eda/build_eda_insights.py`** và **`scripts/eda/build_eda_insights.mjs`**:
   - Tính lại bốn phát hiện từ Parquet và cập nhật slide 11–14 của bản chính khi truyền tên file ở cuối lệnh. Bước này giữ tên người trình bày và hiệu ứng Morph.
-- **Tài nguyên nguồn** nằm trong `final_project/globalairbench/eda/assets/`, gồm bảng địa lý trạm, ranh giới Natural Earth, ảnh NASA Blue Marble và lớp mây. Ảnh vệ tinh Warsaw lấy từ Sentinel-2 cloudless của EOX. Biểu đồ, media render và ảnh xem trước được ghi vào `build/eda/`.
+- **Tài nguyên nguồn** nằm trong `deliverables/eda/assets/`, gồm bảng địa lý trạm, ranh giới Natural Earth, ảnh NASA Blue Marble và lớp mây. Ảnh vệ tinh Warsaw lấy từ Sentinel-2 cloudless của EOX. Biểu đồ, media render và ảnh xem trước được ghi vào `build/eda/`.
 
 ---
 

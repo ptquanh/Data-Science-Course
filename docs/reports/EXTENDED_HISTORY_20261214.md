@@ -266,4 +266,4 @@ giờ-trạm hợp lệ trong các object mẫu. Năm 2017 có 89 giờ-trạm m
 Mẫu được ghi trong `early_archive_probe.json` cùng khóa object và checksum.
 Phần dữ liệu trước 2020 phục vụ thăm dò khả năng nguồn.
 
-[Quy trình thu thập, ghép thời gian và đánh giá](../docs/EXTENDED_HISTORY.md)
+[Quy trình thu thập, ghép thời gian và đánh giá](../guides/EXTENDED_HISTORY.md)

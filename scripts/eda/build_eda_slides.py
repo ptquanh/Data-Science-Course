@@ -27,7 +27,7 @@ from pptx.util import Inches, Pt
 # ---------------------------------------------------------------------------
 ROOT_DIR = Path(__file__).resolve().parents[2]
 PARQUET_PATH = ROOT_DIR / "data" / "global_air_quality_v5.parquet"
-SOURCE_ASSETS_DIR = ROOT_DIR / "final_project" / "globalairbench" / "eda" / "assets"
+SOURCE_ASSETS_DIR = ROOT_DIR / "deliverables" / "eda" / "assets"
 BUILD_DIR = ROOT_DIR / "build" / "eda"
 ASSETS_DIR = BUILD_DIR / "charts"
 PPTX_OUT_PATH = BUILD_DIR / "GlobalAirBench_EDA_v4_ERA5_Morph_8slides.pptx"

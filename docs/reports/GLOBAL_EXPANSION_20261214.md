@@ -157,4 +157,4 @@ Thư mục snapshot có `manifest.json`, `SHA256SUMS`, `views.sql`,
 `coverage.png`, `observed_stations.geojson`, catalog và kết quả audit,
 CSV độ phủ, thời điểm quan trắc, điều kiện dự báo, nguồn thu
 `source_inventory.jsonl.gz` và log `collection_requests.jsonl.gz`
-đã rà soát đủ 15.205 dòng để loại thông tin xác thực. Xem [quy trình chạy lại và nguồn tham chiếu](../docs/GLOBAL_EXPANSION.md).
+đã rà soát đủ 15.205 dòng để loại thông tin xác thực. Xem [quy trình chạy lại và nguồn tham chiếu](../guides/GLOBAL_EXPANSION.md).

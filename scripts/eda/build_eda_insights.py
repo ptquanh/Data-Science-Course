@@ -16,7 +16,7 @@ from lxml import etree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "data" / "global_air_quality_v5.parquet"
-GEOGRAPHY = ROOT / "final_project" / "globalairbench" / "eda" / "assets" / "station_continents.csv"
+GEOGRAPHY = ROOT / "deliverables" / "eda" / "assets" / "station_continents.csv"
 BUILD_DIR = ROOT / "build" / "eda"
 DECKS = (BUILD_DIR / "GlobalAirBench_EDA_v4_ERA5_Morph.pptx",)
 COORDS = ["latitude", "longitude"]
