@@ -2,8 +2,7 @@
 ================================================================================
   Course: Data Science / Database Systems
   Exercise: EX10 - Sample Data Insertion
-  Student ID: N23DCCN120
-  File: EX10_N23DCCN120_Data.sql
+  File: EX10_taze_Data.sql
   Database Engine: Microsoft SQL Server
 ================================================================================
 */

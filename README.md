@@ -1,38 +1,191 @@
-# GlobalAirBench
+# 📊 Khoa Học Dữ Liệu & Đồ Án GlobalAirBench (Data-Science-Course)
 
-GlobalAirBench là bộ dữ liệu theo giờ UTC cấp trạm cho đồ án Khoa học Dữ liệu. Bảng `global_air_quality_hourly` ghép quan trắc OpenAQ với khí tượng Open-Meteo và ERA5 lưới gốc. Khóa là `station_id, datetime_utc`. PM2.5 thiếu được giữ null.
+> - 🎓 **Học viện Công nghệ Bưu chính Viễn thông cơ sở tại TP. Hồ Chí Minh (PTITHCM)**
+> - 📚 **Môn học:** Khoa Học Dữ Liệu (Data Science)
+> - 👨‍🏫 **Giảng viên hướng dẫn:** TS. Nguyễn Thị Tuyết Hải
 
-## Bản nộp đồ án
+Chào mừng bạn đến với **Data-Science-Course** — kho lưu trữ tổng hợp toàn bộ bài giảng, bài tập thực hành (`Lab 1–10`, `Ensemble Learning`, `Machine Learning`), báo cáo giữa kỳ (*Cookie Cats A/B Testing*), và đồ án cuối kỳ **GlobalAirBench** (hệ thống thu thập, chuẩn hóa và dự báo chất lượng không khí PM2.5 đa nguồn ở quy mô toàn cầu).
 
-[Báo cáo, slide tổng hợp và lời thoại EDA](final_project/globalairbench/README.md) nằm trong `final_project/globalairbench/`. Các [notebook thí nghiệm v6](experiments/) đọc snapshot cục bộ tại `data/global_air_quality_v6_raw.parquet`.
+[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![DuckDB](https://img.shields.io/badge/DuckDB-1.2%2B-FFF000?style=for-the-badge&logo=duckdb&logoColor=black)](https://duckdb.org/)
+[![LightGBM](https://img.shields.io/badge/LightGBM-4.5%2B-2ECC71?style=for-the-badge)](https://lightgbm.readthedocs.io/)
+[![Git LFS](https://img.shields.io/badge/Git_LFS-Enabled-F05032?style=for-the-badge&logo=git&logoColor=white)](https://git-lfs.com/)
+[![Donate](https://img.shields.io/badge/Donate-Buy_Me_A_Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](#-ủng-hộ--donate)
 
-## Giai đoạn EDA và Machine Learning
+> [!IMPORTANT]
+> Repository gồm hai phần chính: **(1) Tài liệu học tập & Thực hành môn Khoa học Dữ liệu** và **(2) Gói phần mềm & Đồ án cuối kỳ GlobalAirBench**.
+> Các file snapshot Parquet dung lượng lớn (`data/`, `releases/`) và biến môi trường `.env` được giữ ở local (không đưa lên GitHub). File trình chiếu tổng hợp PowerPoint dùng **Git LFS** (chạy `git lfs pull` sau khi clone).
 
-| Dataset | Vai trò |
-| --- | --- |
-| Course Release v1.1 | Huấn luyện và đánh giá ML với các tập train, validation và test đã đóng băng. [Bàn giao v1.1](reports/COURSE_V11_FINAL_STATUS.md) |
-| Global Expansion | EDA và visualization toàn cầu. Đây là mốc độ phủ địa lý từ phần lịch sử OpenAQ đã thu thập. Dùng bản hiệu chỉnh tại `releases/global-full/milestone-20261214-geography-metadata-v1/`. [Bàn giao Global Expansion](reports/GLOBAL_EXPANSION_20261214.md) |
-| Rolling Dataset | Live forecasting và time recommendation cho các trạm vượt qua kiểm tra dữ liệu và độ mới. [Quy trình cập nhật](docs/LIVE_UPDATE.md) |
-| Extended History | Snapshot đồ án của 465 trạm cho EDA theo thời gian và các cửa sổ training 1, 2, 4 và 6 năm. Validation và test đọc từ Course v1.1. [Bàn giao Extended History](reports/EXTENDED_HISTORY_20261214.md#snapshot-cuối-cho-đồ-án) |
+---
 
-Global Expansion có 26.715 địa điểm trong catalog và 465 trạm có quan trắc trong snapshot. Điều kiện benchmark được xác định trong Course v1.1 theo cấu hình và horizon. Điều kiện live được kiểm tra tại thời điểm phát hành dự báo trên Rolling Dataset. Cờ freshness của Global Expansion phản ánh thời điểm snapshot.
+## 📘 Tài Liệu Liên Quan
 
-## Chạy từ thư mục repo
+> [!IMPORTANT]
+> Hệ thống đi kèm bộ tài liệu kỹ thuật chi tiết về kiến trúc pipeline thu thập OpenAQ/ERA5, từ điển dữ liệu, quy trình cập nhật live, báo cáo kiểm định chất lượng và hồ sơ bàn giao đồ án.
+>
+> 👉 **[Cổng Tài Liệu Kỹ Thuật (Docs Index)](./docs/README.md)**
+>
+> 👉 **[Hồ Sơ Bàn Giao Đồ Án Cuối Kỳ (GlobalAirBench)](./final_project/globalairbench/README.md)**
+>
+> 👉 **[Đặc Tả Nguồn Dữ Liệu & Cách Ghép GlobalAirBench V2](./docs/GLOBALAIRBENCH_V2_NGUON_DU_LIEU.md)**
+>
+> 👉 **[Báo Cáo Trạng Thái Bàn Giao Cuối (Final Status)](./reports/FINAL_STATUS.md)**
+
+---
+
+## 📚 Phân Chia Chương Bài Học & Bài Tập Thực Hành
+
+### 1. Bài giảng theo chương (`lessons/`)
+
+- **Chương 1 — Nhập môn Khoa học Dữ liệu:** [Ghi chú (.md)](./lessons/chapter%201/Chapter%201%20Preliminaries.md) · [Slide (.pdf)](./lessons/chapter%201/Chapter%201%20Preliminaries.pdf)
+- **Chương 2 — Tiền xử lý & Chuẩn bị Dữ liệu:** [Ghi chú (.md)](./lessons/chapter%202/Chapter%202%20Data%20Preparation.md) · [Slide (.pdf)](./lessons/chapter%202/Chapter%202%20Data%20Preparation.pdf)
+- **Chương 3 — Trực quan hóa Dữ liệu (Data Visualization):** [Ghi chú (.md)](./lessons/chapter%203/Chapter%203%20Data%20Visualization.md) · [Slide (.pdf)](./lessons/chapter%203/Chapter%203%20Data%20Visualization.pdf) · [iris_histogram.ipynb](./lessons/chapter%203/iris_histogram.ipynb)
+- **Chương 4 — Học máy (Machine Learning):** [Ghi chú (.md)](./lessons/chapter%204/Chapter%204%20Machine%20Learning.md) · [Slide (.pdf)](./lessons/chapter%204/Chapter%204%20Machine%20Learning.pdf) · [linear_regression.ipynb](./lessons/chapter%204/linear_regression.ipynb)
+- **Chương 5 — Cơ sở dữ liệu & SQL / Pandas:**
+  - Databases & SQL: [Ghi chú (.md)](./lessons/chapter%205/Chapter%205%20Databases%20and%20SQL.md) · [Slide (.pdf)](./lessons/chapter%205/Chapter%205%20Databases%20and%20SQL.pdf)
+  - Pandas Manipulation: [Ghi chú (.md)](./lessons/chapter%205/Chapter%205x%20Data%20Manipulation%20-%20Pandas.md) · [Slide (.pdf)](./lessons/chapter%205/Chapter%205x%20Data%20Manipulation%20-%20Pandas.pdf)
+- **Chương 6 — Hệ thống Gợi ý (Recommendation Systems):** [Ghi chú (.md)](./lessons/chapter%206/Chapter%206%20Recommendation%20Systems.md) · [Slide (.pdf)](./lessons/chapter%206/Chapter%206%20Recommendation%20Systems.pdf)
+
+### 2. Bài tập thực hành (`lab/`) & Thuyết trình giữa kỳ (`midterm_presentation/`)
+
+| Chủ đề | Nội dung chính | Liên kết nhanh |
+| :--- | :--- | :--- |
+| **EX1 — Data Collection & Scraping** | Thu thập dữ liệu việc làm IT qua Web Scraping & REST API, phân tích phân phối chuẩn | [`lab/EX1/`](./lab/EX1/) |
+| **EX2 — Data Cleaning & Preprocessing** | Làm sạch tập Adult Income & chuẩn bị dữ liệu Student Performance | [EX21](./lab/EX2/EX21/EX21_qanh.ipynb) · [EX22](./lab/EX2/EX22/EX22_qanh.ipynb) |
+| **EX3 — Data Visualization** | Trực quan hóa chuỗi thời gian Delhi Climate, Student Performance, Penguins + Cheat Sheets | [EX31](./lab/EX3/EX31/EX31_qanh.ipynb) · [EX32](./lab/EX3/EX32/EX32_qanh.ipynb) · [EX33](./lab/EX3/EX33/EX33_qanh.ipynb) · [EX34](./lab/EX3/EX34/EX34_qanh.ipynb) · [Cheat Sheet](./lab/EX3/Visualization_Decision_Cheat_Sheet.md) |
+| **EX4 — Linear Regression** | Thực hành hồi quy tuyến tính cơ bản | [EX41](./lab/EX4/EX41_qanh.ipynb) |
+| **EX6 — Recommendation Systems** | Content-Based (TF-IDF), User-Based CF & Item-Based CF trên MovieLens (`ml-latest-small`) | [EX61](./lab/EX6/EX61_qanh.ipynb) |
+| **EX10 — Databases & SQL** | Thiết kế lược đồ, nạp dữ liệu mẫu và truy vấn SQL Server trên CSDL `COMPANY` | [`lab/EX10/`](./lab/EX10/) |
+| **Ensemble Learning** | So sánh Bagging, Boosting, SVM & Stacking trên dữ liệu Rice (UCI) và Wine | [`lab/EX_Ensemble_Learning/`](./lab/EX_Ensemble_Learning/) |
+| **Học máy bổ sung** | Dự báo giá nhà Boston & tối ưu phân loại rủi ro tín dụng HMEQ (TargetEncoder, Stratified CV) | [Boston Housing](./lab/hoc_may/boston_housing_linear_regression.ipynb) · [HMEQ Logistic Regression](./lab/hoc_may/logistic-regression.ipynb) |
+| **Thuyết trình Giữa kỳ** | Thiết kế A/B Testing & phân tích thống kê Bootstrap trên tập dữ liệu *Cookie Cats* | [Notebook EDA](./midterm_presentation/cookie-cats-ab-testing-eda.ipynb) · [Slide (5 slides)](./midterm_presentation/AB_Testing_ThietKe_KetQua_5Slides.pptx) |
+
+---
+
+## 🌍 Đồ Án Cuối Kỳ: GlobalAirBench
+
+**GlobalAirBench** là bộ dữ liệu theo giờ UTC cấp trạm phục vụ phân tích EDA toàn cầu và dự báo nồng độ bụi mịn **PM2.5**. Bảng chuẩn `global_air_quality_hourly` ghép quan trắc chất lượng không khí từ **OpenAQ** (AWS S3 + API v3) với dữ liệu khí tượng tái phân tích từ **ERA5** (Open-Meteo & Earthmover lưới gốc `0,25°`) theo khóa duy nhất `(station_id, datetime_utc)`.
+
+### Kiến trúc Pipeline (`src/globalairbench/`)
+
+```mermaid
+flowchart LR
+    D[AirQualityBench Coordinates & OpenAQ Explorer] --> S[Station Screening]
+    S --> A[OpenAQ AWS S3]
+    S --> B[OpenAQ API v3]
+    S --> W[Open-Meteo ERA5 & ECMWF IFS]
+    A --> R[Versioned Raw Cache]
+    B --> R
+    W --> R
+    R --> Q[Unit, Deployment, Timezone & Freshness Checks]
+    Q --> H[Unique UTC Station-Hour Table]
+    H --> C[Immutable Course & Extended Snapshots]
+    H --> L[Rolling Live Dataset]
+    L --> F[LightGBM PM2.5 Forecast]
+    F --> T[Time-Window Recommendation]
+```
+
+### Các phiên bản dữ liệu chính
+
+| Dataset | Quy mô & Vai trò | Tài liệu chi tiết |
+| :--- | :--- | :--- |
+| **Course Release v1.1** | Bộ train / validation / test đã đóng băng phục vụ benchmark mô hình | [COURSE_V11_FINAL_STATUS.md](./reports/COURSE_V11_FINAL_STATUS.md) |
+| **Global Expansion** | Khám phá độ phủ địa lý toàn cầu (**26.715** địa điểm catalog, **465** trạm quan trắc) | [GLOBAL_EXPANSION_20261214.md](./reports/GLOBAL_EXPANSION_20261214.md) |
+| **Extended History & V2/V6** | Snapshot lịch sử dài hạn (**457** trạm, **5.824.351** giờ-trạm `01/2020–11/2026`), cửa sổ 1/2/4/6 năm | [EXTENDED_HISTORY_20261214.md](./reports/EXTENDED_HISTORY_20261214.md) · [Nguồn V2](./docs/GLOBALAIRBENCH_V2_NGUON_DU_LIEU.md) |
+| **Rolling Dataset** | Cập nhật gần thời gian thực, dự báo PM2.5 và gợi ý khung giờ ít ô nhiễm | [LIVE_UPDATE.md](./docs/LIVE_UPDATE.md) |
+
+### Thực nghiệm Ablation mô hình (`experiments/`) & Sản phẩm nộp (`final_project/globalairbench/`)
+
+| Hạng mục | Mô tả | Liên kết |
+| :--- | :--- | :--- |
+| **M1 — PM2.5 History** | Dự báo horizon +24h chỉ dùng lịch sử trễ & trung bình trượt PM2.5 | [Exp_M1_PM25_History_v6_target_24h.ipynb](./experiments/Exp_M1_PM25_History_v6_target_24h.ipynb) |
+| **M2 — Plus Temporal** | Bổ sung đặc trưng chu kỳ thời gian địa phương | [Exp_M2_Plus_Temporal_v6_target_24h.ipynb](./experiments/Exp_M2_Plus_Temporal_v6_target_24h.ipynb) |
+| **M3 — Plus Meteorology** | Kết hợp thêm các biến khí tượng ERA5 và địa hình (`elevation`) | [Exp_M3_Plus_Meteorology_v6_target_24h.ipynb](./experiments/Exp_M3_Plus_Meteorology_v6_target_24h.ipynb) |
+| **M4 — Plus 5 Gases** | Bổ sung 5 khí đồng hành (`pm10`, `no2`, `so2`, `co`, `o3`) | [Exp_M4_Plus_5Gases_v6_target_24h.ipynb](./experiments/Exp_M4_Plus_5Gases_v6_target_24h.ipynb) |
+| **M5 — Spatial Ablation** | Đánh giá tổng quát hóa theo không gian cho cả horizon +12h và +24h | [12h](./experiments/Exp_M5_Spatial_Ablation_v6_target_12h.ipynb) · [24h](./experiments/Exp_M5_Spatial_Ablation_v6_target_24h.ipynb) |
+| **Báo cáo & Slide Cuối kỳ** | Báo cáo Word v3, bộ 38 slide tổng hợp (Git LFS) và lời thoại thuyết trình EDA | [`final_project/globalairbench/`](./final_project/globalairbench/README.md) |
+
+---
+
+## 🛠️ Công Nghệ Sử Dụng
+
+- **Ngôn ngữ chính:** Python 3.11+
+- **Xử lý & Lưu trữ dữ liệu bảng:** DuckDB (`>=1.2`), Pandas (`>=2.2`), PyArrow / Parquet (`>=17`)
+- **Học máy & Dự báo:** LightGBM (`>=4.5`), scikit-learn (`>=1.6`), XGBoost / Ensemble Learning (trong phần Lab)
+- **Nguồn dữ liệu khí tượng & không khí:** OpenAQ AWS S3 & API v3, Open-Meteo Historical/Forecast API, Earthmover ERA5 (`icechunk`, `xarray`, `zarr`)
+- **Trực quan hóa & Thuyết trình:** Matplotlib, Seaborn, PowerPoint COM / `python-pptx`, FFmpeg (render cảnh tiếp cận 3D)
+- **Kiểm thử & Quản lý file lớn:** `pytest`, `filelock`, `python-dotenv`, Git LFS
+
+---
+
+## 📂 Kiến Trúc Thư Mục Dự Án
+
+```text
+Data-Science-Course
+├── pyproject.toml                   # Cấu hình package globalairbench và dependencies
+├── README.md                        # Tài liệu tổng quan repository (File này)
+├── .env.example                     # Mẫu biến môi trường (OPENAQ_API_KEY)
+├── .gitattributes                   # Cấu hình Git LFS cho file trình chiếu .pptx
+├── .gitignore                       # Loại trừ data/, releases/, .tmp/, .env, cache
+├── configs/                         # Cấu hình thực nghiệm, chiến lược chọn trạm & bằng chứng license
+├── docs/                            # Tài liệu kiến trúc, từ điển dữ liệu, nguồn V2 & quy trình vận hành
+├── reports/                         # Báo cáo kiểm định chất lượng, ngân sách API & bàn giao milestone
+├── src/
+│   └── globalairbench/              # Gói Python chính (collect, weather, processing, release, forecast)
+├── tests/                           # Bộ unit & integration tests (pytest)
+├── scripts/
+│   ├── update_hourly.ps1            # Tác vụ tự động cập nhật dữ liệu Rolling hàng giờ
+│   └── eda/                         # Bộ script dựng biểu đồ, hiệu ứng 3D/Morph & slide EDA
+├── experiments/                     # 6 notebook thí nghiệm M1–M5 đánh giá trên snapshot V6
+├── final_project/
+│   └── globalairbench/              # Báo cáo đồ án (.docx), slide 38 trang (.pptx), lời thoại & assets EDA
+├── lessons/                         # Bài giảng lý thuyết và notebook minh họa Chương 1–6
+├── lab/                             # Các bài tập thực hành EX1–EX10, Ensemble Learning & Học máy
+└── midterm_presentation/            # Bài thuyết trình & notebook A/B Testing (Cookie Cats)
+```
+
+---
+
+## 🚀 Hướng Dẫn Cài Đặt & Chạy Dự Án
+
+### 1. Clone repository & Cài đặt thư viện
 
 ```powershell
+git clone https://github.com/ptquanh/Data-Science-Course.git
+cd Data-Science-Course
+git lfs pull
+
 python -m pip install -e ".[forecast,test]"
+```
+
+### 2. Cấu hình biến môi trường
+
+Sao chép `.env.example` thành `.env` tại thư mục gốc và bổ sung khóa API nếu chạy thu thập OpenAQ v3:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+*(Khi thiếu `OPENAQ_API_KEY`, lệnh `update` vẫn thu thập bình thường từ các nguồn công khai khả dụng và ghi nhận trạng thái OpenAQ v3 là `unavailable`.)*
+
+### 3. Chạy Pipeline CLI & Kiểm thử (`pytest`)
+
+```powershell
+# Thu thập dữ liệu theo cấu hình phân tầng khu vực
 globalairbench collect --count 70 --per-region 22
+
+# Đóng gói và kiểm tra tính toàn vẹn snapshot
 globalairbench build releases/course-v1
 globalairbench verify releases/course-v1.1
 globalairbench update releases/course-v1.1 --all-stations
-python -m pytest -q
+
+# Chạy toàn bộ bộ kiểm thử tự động
+$env:PYTHONPATH="src"; python -m pytest -q
 ```
 
-Collector đọc `OPENAQ_API_KEY` từ môi trường tiến trình hoặc file `.env` tại thư mục chạy. `update` vẫn cập nhật các nguồn công khai khả dụng khi thiếu key và ghi trạng thái OpenAQ v3 là unavailable. [Quy trình cập nhật](docs/LIVE_UPDATE.md)
+### 4. Truy vấn nhanh Snapshot bằng DuckDB
 
-## Đọc snapshot
-
-Chạy từ thư mục snapshot để dùng SQL tương đối và nạp đủ các phân vùng.
+Chạy từ thư mục chứa snapshot (hoặc chỉ định đường dẫn tới `data/global_air_quality_v6_raw.parquet`):
 
 ```python
 from pathlib import Path
@@ -52,4 +205,24 @@ con.sql("""
 """).show()
 ```
 
-Mỗi snapshot gồm Parquet, mẫu CSV, schema máy đọc được, danh sách trạm, thống kê, manifest và SHA-256. Các file lớn được lưu local. SHA và vị trí snapshot cụ thể ở [báo cáo bàn giao](reports/FINAL_STATUS.md).
+---
+
+## 👨‍💻 Đội ngũ phát triển (Contributors)
+
+Repository và Đồ án **GlobalAirBench** được thực hiện bởi nhóm 3 thành viên. Các thành viên phối hợp từ khâu thu thập/kiểm toán dữ liệu thực tế đến trực quan hóa EDA, xây dựng mô hình dự báo và hoàn thiện báo cáo bảo vệ.
+
+| <div align="center"><img src="https://github.com/ptquanh.png" width="100px;" alt="ptquanh"/><br /><sub><b>Phan Tuấn Quốc Anh (Peter Phan)</b></sub><br /><sub><i>Trưởng nhóm</i></sub></div> | <div align="center"><img src="https://github.com/lekien0108.png" width="100px;" alt="lekien0108"/><br /><sub><b>Lê Trung Kiên</b></sub><br /><sub><i>Thành viên</i></sub></div> | <div align="center"><img src="https://github.com/github.png" width="100px;" alt="taze"/><br /><sub><b>Đặng Thành Tài</b></sub><br /><sub><i>Thành viên</i></sub></div> |
+| :---: | :---: | :---: |
+| [🔗 GitHub Profile](https://github.com/ptquanh) | [🔗 GitHub Profile](https://github.com/lekien0108) | Phụ trách EDA & Thuyết trình |
+
+> _Nếu bạn thấy tài liệu hoặc bộ dữ liệu **GlobalAirBench** hữu ích cho quá trình học tập và nghiên cứu Khoa học Dữ liệu, đừng ngần ngại kết nối với chúng mình qua GitHub hoặc để lại một ⭐ cho repo nhé!_
+
+---
+
+## ☕ Ủng hộ / Donate
+
+Nếu mã nguồn và bộ tài liệu này giúp ích cho bạn trong quá trình học tập hoặc làm đồ án, hãy cân nhắc mời nhóm một ly cà phê nhé! Sự ủng hộ của bạn là động lực rất lớn.
+
+- **Ngân hàng:** MB Bank
+- **Chủ tài khoản:** PHAN TUAN QUOC ANH
+- **Số tài khoản:** 042055678888

@@ -2,8 +2,7 @@
 ================================================================================
   Course: Data Science / Database Systems
   Exercise: EX10 - Relational Schema Definition
-  Student ID: N23DCCN120
-  File: EX10_N23DCCN120_Schema.sql
+  File: EX10_taze_Schema.sql
   Database Engine: Microsoft SQL Server
 ================================================================================
 */
